@@ -26,10 +26,11 @@ name: Merge shop system data changes
 #          contents, pull-requests and actions write, used only by gh in single steps.
 #   report comments on a failed check of a shop-agent/* pull request.
 #
-# pull_request_target is deliberate: the workflow definition always comes from main, so a pull request cannot edit this
-# file to skip a check. The pull request's own code is never trusted: rule 2 means it can only change JSON data files and add
-# new sp- photo files, and the scripts that read them are the ones on main. (The only parser of a pull request's binary content is
-# sharp reading the new WebP files in the token-less check job.)
+# pull_request, not pull_request_target: GitHub refuses pull_request_target on public repositories by default (every run since
+# 8 December 2026 ended as startup_failure). The workflow definition now comes from the pull request's merge with main. A shop-agent
+# pull request still cannot change it: its token must NOT have the Workflows permission, and rule 2 stops any other file before npm
+# runs. So the scripts that read its JSON files and sp- photos are the ones on main. Forks get no write token and the check job skips
+# them. (The only parser of a pull request's binary content is sharp reading the new WebP files in the token-less check job.)
 #
 # A merge made with GITHUB_TOKEN does not start other workflows, so the merge job starts pages.yml by workflow_dispatch
 # (the one event GITHUB_TOKEN may trigger). If main has a ruleset that needs a review, the merge step fails and the pull
@@ -39,7 +40,7 @@ name: Merge shop system data changes
 #   shop-agent-merge-failed stage=<check|merge|publish> concern=<concern|unknown> sha=<pull request head> run=<url>
 # A run that was replaced by a newer commit on the pull request (the system edits its branch) stays silent.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize]
     branches: [main]
 

@@ -109,6 +109,7 @@ Room KSST now holds this repo (KSSW closed). The Sri Siam shop bot (k8s ns shop-
 
 - The bot opens one PR at a time on a `shop-agent/promotions-*` branch that changes only `data/promotions.json`. `auto-merge-shop-agent.yml` runs `site-check` (no token, no stored credentials), then merges and dispatches Pages. The bot tells the manager when the card is live or if a stage failed.
 - Main has a ruleset (id 26252392): every change needs a pull request and a passing `site-check`, 0 approvals, nobody can bypass. Human edits go through a PR too.
+- 22 Dec 2026 (room TPWEB): the workflow runs on `pull_request`. GitHub refuses `pull_request_target` on public repositories by default, so `site-check` never started from 8 Dec and the bot's PRs #43 to #45 did not reach the site. The bot's token must never get the Workflows permission.
 - Tested 31 Oct: PR #1 added a TEST card, PR #2 ended it; both merged and deployed.
 - The bot's token is a fine-grained PAT limited to this repo (contents and pull requests write), expiring 30 Oct 2027. Renew it before then.
 - Team publishing is off (`web.team_sync: false` in the bot) until the shop consents to staff names on the site.

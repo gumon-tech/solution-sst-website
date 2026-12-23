@@ -76,7 +76,7 @@ Eyebrow: Our roots
 
 ## From Wat Pho, Bangkok, to Greenwich, Cutty Sark
 
-Deeply rooted in the ancient traditions of Thailand, Sri Siam Thai Therapy & Wellness is a sanctuary dedicated to the art of Thai massage. Our therapist trained at the renowned Wat Pho in Bangkok, the temple school of traditional Thai massage, and brings its traditional Thai massage techniques to Greenwich, Cutty Sark, with a modern touch.
+Deeply rooted in the ancient traditions of Thailand, Sri Siam Thai Therapy & Wellness is a sanctuary dedicated to the art of Thai massage. Our therapist trained at the renowned Wat Pho in Bangkok, the temple school of traditional Thai massage, and brings its techniques to Greenwich, Cutty Sark, with a modern touch.
 
 We believe in the power of intuitive touch, offering a serene escape in Greenwich, Cutty Sark, London.
 

@@ -51,10 +51,16 @@ export const SITE = {
     conversionValue: 1,
     currency: "GBP",
     /**
+     * How the cookie choice is asked for (components/AdsConsentBanner.tsx). "modal": a box over the page that waits for
+     * Accept or Reject, except on the privacy notice, the booking terms and wherever a box could lock someone out. "bar": a bar at the
+     * bottom that can be left unanswered. Not part of the consent text version: switching asks nobody again.
+     */
+    consentLayout: "modal" as "modal" | "bar",
+    /**
      * Ad click reference ("option B", lib/clickref.ts). "" = off: nothing of it is built, messages from an ad
      * visit end [web-AD] and the privacy notice and banner keep today's words ({{#if click_ref}}). Set to this
      * shop's own bot address (https, write-only route that always answers 204) to turn it on: then, on a visit
-     * that landed with gclid, gbraid or wbraid and only after Accept, WhatsApp messages end [web-AD-<8-char code>]
+     * that landed with gclid, gbraid or wbraid (or a later one within clickKeepDays) and only after Accept, WhatsApp messages end [web-AD-<8-char code>]
      * and a WhatsApp press posts the code and the click reference there (once per page load). Needs id set.
      * Never another shop's address. next.config.mjs reads it into NEXT_PUBLIC_CLICK_REF_ENDPOINT.
      */
@@ -65,11 +71,18 @@ export const SITE = {
      */
     siteId: "sst",
     /**
-     * When the bot deletes a click reference, completing the privacy-notice sentence "We delete the ad click
-     * reference ...". Values from KBOT (25 Nov 2026); change them only together with the bot.
+     * How many days after the arrival from an ad the browser keeps its click reference (lib/clickstore.ts, only
+     * after Accept). The one place for it: next.config.mjs, the banner, the privacy notice ({{click_keep_days}})
+     * and the consent text version read it here, so a change asks everyone again.
+     */
+    clickKeepDays: 30,
+    /**
+     * When the bot deletes a click reference, completing the privacy-notice sentence "Our booking system
+     * deletes the ad click reference ...". Values from KBOT (25 Nov 2026), counted from the tap on a WhatsApp button (the ad click may be
+     * weeks older); being reported to Google does not delete it sooner. Change them only together with the bot.
      * check-site fails while clickEndpoint is set and this is still "TBC".
      */
-    clickRetention: "within 8 days if you do not message us, otherwise 90 days after your visit or sooner once it has been reported to Google" as string,
+    clickRetention: "within 8 days if you do not message us, otherwise within 90 days after you tap a WhatsApp button" as string,
     /**
      * What happens to the IP address and browser details in the hosting's logs, completing the notice sentence
      * "It uses your IP address only briefly to prevent abuse and does not store it with the click reference; ...",
@@ -80,7 +93,7 @@ export const SITE = {
   },
 
   /** Date the privacy notice text last changed. */
-  privacyUpdated: "26 November 2026",
+  privacyUpdated: "23 December 2026",
   /** Shown in the footer legal line. */
   builtBy: "Gumon Technology",
   /** builtBy in the footer links here. */

@@ -392,6 +392,8 @@ function resolve(key: string, ctx: Ctx): string {
       return DEPOSIT_LABEL;
     case "privacy_updated_date":
       return SITE.privacyUpdated;
+    case "click_keep_days":
+      return String(SITE.googleAds.clickKeepDays);
     case "click_retention":
       return SITE.googleAds.clickRetention;
     case "click_log_retention":

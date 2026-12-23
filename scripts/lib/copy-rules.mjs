@@ -44,13 +44,13 @@ export function checkSlotText(t, facts, names, { min, max, title = false, career
   if (RESERVED.test(t)) out.push("no deposit, paying, cancelling, privacy or health-safety wording (those stay in the core copy, changed by a person)");
   if (GREENWICH_ALONE.test(t.replace(GREENWICH_OK, ""))) out.push('"Greenwich" is always "Greenwich, Cutty Sark" (except "Greenwich station")');
   if (/carnaby/i.test(t)) out.push("the neighbouring business is never named");
-  if (!careers && /\btherapists\b/i.test(t)) out.push('"therapists": unconfirmed claim, one therapist takes bookings (only /careers/ may say it)');
+  if (!careers && /\btherapists\b/i.test(t)) out.push('"therapists": one therapist takes bookings (only /careers/ may say it)');
   // The shared rules (emoji, Thai, links, emails, phone numbers, the [web-] tag, the short name, health and review words, any £).
-  // "therapist" is a job, and a service's own name is the menu's wording: both are removed before the health test only.
+  // A service's own name is the menu's wording: it is removed before the health test only.
   let healthSafe = t;
   for (const n of names) healthSafe = healthSafe.split(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i")).join("the treatment");
-  const shared = checkPublicText(t, facts, { money: "none", allowTherapist: true });
-  const healthOnly = checkPublicText(healthSafe, facts, { money: "none", allowTherapist: true });
+  const shared = checkPublicText(t, facts, { money: "none" });
+  const healthOnly = checkPublicText(healthSafe, facts, { money: "none" });
   for (const m of shared) {
     if (m.startsWith("health-result wording") && !healthOnly.some((x) => x.startsWith("health-result wording"))) continue;
     out.push(m);

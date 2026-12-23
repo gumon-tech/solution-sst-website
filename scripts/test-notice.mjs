@@ -20,7 +20,7 @@ runCases("validate-notice.mjs", [
   ["emoji", file(n({ text: "We are closed from 24 to 26 December \u{1F384} see you soon" })), false],
   ["link in text", file(n({ text: "We are closed 24 to 26 December, see www.example.com for more" })), false],
   ["phone number", file(n({ text: "We are closed 24 to 26 December, ring 020 7946 0958 after" })), false],
-  ["health wording", file(n({ text: "We are closed 24 to 26 December so staff can recover fully" })), false],
+  ["health wording", file(n({ text: "We are closed 24 to 26 December while an injury heals" })), false],
   ["review wording", file(n({ text: "We are closed 24 to 26 December, thanks for the great reviews" })), false],
   ["starts after ends", file(n({ starts: "2026-12-30" })), false],
   ["over 62 days", file(n({ starts: "2026-11-01", ends: "2027-01-31" })), false],

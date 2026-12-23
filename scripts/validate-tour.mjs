@@ -41,7 +41,7 @@ const check = (what, t, { min = 1, max = 400 } = {}) => {
   if (typeof t !== "string" || t.length < min || t.length > max) return fail(`${what}: needs ${min} to ${max} characters`);
   if (/\n/.test(t)) fail(`${what}: one line only`);
   if (NEVER.test(t)) fail(`${what}: names the neighbouring business`);
-  for (const m of checkPublicText(t, facts, { allowTherapist: true, money: "none" })) fail(`${what}: ${m}`);
+  for (const m of checkPublicText(t, facts, { money: "none" })) fail(`${what}: ${m}`);
 };
 const ids = new Set();
 for (const z of data.zones ?? []) {

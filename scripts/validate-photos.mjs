@@ -83,7 +83,7 @@ else {
       if (!keyOk) fail(`${at}: key must look like sp-front-room (sp- then 3 to 40 of a-z 0-9 -)`);
       else if (known.has(im.key)) fail(`${at}: key repeats`);
       if (typeof im.alt !== "string" || im.alt.length < 10 || im.alt.length > 160 || /[\r\n]/.test(im.alt)) fail(`${at}: alt must be one line of 10 to 160 characters`);
-      else for (const m of checkPublicText(im.alt, facts, { money: "none", allowTherapist: true })) fail(`${at}: alt: ${m}`);
+      else for (const m of checkPublicText(im.alt, facts, { money: "none" })) fail(`${at}: alt: ${m}`);
       for (const k of ["w", "h", "w800", "h800"]) if (!isInt(im[k])) fail(`${at}: ${k} must be a whole number of pixels`);
       if (!isDate(im.added)) fail(`${at}: added must be a date like 2026-11-06`);
       if (!["live", "retired"].includes(im.status)) fail(`${at}: status must be live or retired`);

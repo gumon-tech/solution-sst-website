@@ -644,7 +644,7 @@ for (const [rel, html] of pageFiles) {
     if (!new RegExp(`(^|[./-])${SHOP_ID}([./-]|$)`).test(where)) fail(`lib/site.ts: googleAds.clickEndpoint "${endpoint}" does not name this shop ("${SHOP_ID}" in its host or path)`);
     for (const h of OTHER_SHOP_HOSTS) if (host === h || host.endsWith(`.${h}`)) fail(`lib/site.ts: googleAds.clickEndpoint "${endpoint}" belongs to another shop (${h})`);
     for (const [name, v] of [["clickRetention", retention], ["clickLogRetention", logRetention]]) {
-      if (!v.trim() || /\bTBC\b/i.test(v)) fail(`lib/site.ts: googleAds.${name} is "${v}": set the real value (from KBOT) before turning the click reference on`);
+      if (!v.trim() || /\bTBC\b/i.test(v)) fail(`lib/site.ts: googleAds.${name} is "${v}": set the real value (from the booking system) before turning the click reference on`);
     }
     if (!/^[A-Za-z0-9._-]{1,32}$/.test(cv)) fail(`consent text version "${cv}" is not [A-Za-z0-9._-]{1,32}`);
     // The banner (rendered in the browser from the props in every page) must say what is shared and with whom.

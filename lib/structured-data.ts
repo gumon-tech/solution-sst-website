@@ -1,5 +1,5 @@
 // JSON-LD builders. Facts come from lib/site.ts and prices from data/services.json only.
-// No aggregateRating and no review: the site quotes no reviews.
+// No aggregateRating and no review: Google does not allow a business to mark up reviews of itself.
 import { DAYS, HOURS, SITE, absoluteUrl } from "@/lib/site";
 import { closuresForStructuredData } from "@/lib/closures-data";
 import { GROUPS, SERVICE_ROWS, formatPrice, type Treatment } from "@/lib/services";

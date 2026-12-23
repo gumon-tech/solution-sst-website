@@ -85,7 +85,7 @@ Yes. Message us on WhatsApp with who the voucher is for and what you have in min
 Yes. Call {{phone_display}} as a normal phone call. It is the same number as our WhatsApp, but WhatsApp voice and video calls do not connect on it, so please dial it rather than calling through WhatsApp.
 
 ### Where can I read your reviews?
-On our Google listing. We do not copy reviews onto this website.
+On our Google listing. A few short extracts from them are on our home page.
 
 - Link: Read our reviews on Google -> {{maps_url}}
 

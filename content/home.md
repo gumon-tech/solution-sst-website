@@ -82,6 +82,25 @@ We believe in the power of intuitive touch, offering a serene escape in Greenwic
 
 - Link: Our Thai roots and philosophy -> /about/
 
+## reviews
+
+Eyebrow: From our Google reviews
+
+## What customers say
+
+Rated 5.0 out of 5 from 16 Google reviews, as shown on Google on 23 December 2026. These are short extracts, in the customers' own words.
+
+### Uzma S.
+The best Thai massage I’ve ever had, clean and beautiful space, very professional …
+
+### Ruby G.
+I always leave feeling very relaxed and rejuvenated.
+
+### Kaajal A.
+Excellent massage and therapist was very knowledgeable …
+
+- Link: Read all our reviews on Google -> {{maps_url}}
+
 ## gift-vouchers-strip
 
 [image: purple-stones-candles]

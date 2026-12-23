@@ -12,4 +12,4 @@ Conventions
 - Treatment pages: `treatments/<slug>.md`, keyed by the `slug` in `services.json`. If a slug appears in the JSON with no file here, render the page from the JSON only with the generic copy at the end of `treatments.md`, and tell the lead.
 - Front matter per page: `title`, `description`, `h1`. Titles are at most 60 characters, descriptions at most 155.
 
-Hard rules the copy already follows and the build must not break: no medical or health-result claims, no review quotes or star counts, no cookie or analytics wording, no "AI", no second phone number, no emoji.
+Hard rules the copy already follows and the build must not break: no medical or health-result claims, no invented or reworded reviews (home.md quotes real Google reviews word for word, with their source), no cookie or analytics wording, no "AI", no second phone number, no emoji.

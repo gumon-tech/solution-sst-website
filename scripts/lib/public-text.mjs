@@ -43,7 +43,8 @@ const PROMISE_VERBS = "(?:treat(?!\\s+(?:yourself|someone|for))(?:s|ed|ing)?|fix
 // they say how a massage feels ("release tension"), as "tight shoulders" and "sore muscles" do.
 const PROMISE = `${PROMISE_VERBS}(?:[\\s-]+[\\w'’]+){0,3}?[\\s-]+${BODY_WORDS}`;
 export const HEALTH = new RegExp(`\\b(${[...HEALTH_TERMS, PROMISE].join("|")})\\b`, "i");
-// No review claims: the site quotes no reviews, ratings or stars (DMCC Act 2024, HANDOFF rules).
+// No review claims in text the bot writes: the only reviews on the site are the real Google ones a person copied into
+// content/home.md, with their source (24 Dec 2026; DMCC Act 2024 bans fake ones).
 export const REVIEW_WORDS = /(\breviews?\b|\breviewed\b|\brated\b|\bratings?\b|\bstars?\b|★|⭐|\b5[- ]?stars?\b|\btestimonials?\b|\btrustpilot\b|\bgoogle reviews?\b)/i;
 
 // The shop is always named in full: "Sri Siam Thai Therapy & Wellness" (owner's rule, 6 Nov 2026). "Sri Siam" not followed by
@@ -94,7 +95,7 @@ export function checkPublicText(t, facts, { money = "discount" } = {}) {
   if (SHORT_NAME.test(t)) out.push(`the shop's short name in ${head} (always write "Sri Siam Thai Therapy & Wellness" in full)`);
   if (THAI.test(t)) out.push(`Thai script in ${head} (the public text is English)`);
   if (HEALTH.test(scrubName(t, facts.shopName))) out.push(`health-result wording in ${head} (the site makes no health claims)`);
-  if (REVIEW_WORDS.test(t)) out.push(`review or rating wording in ${head} (the site makes no review claims)`);
+  if (REVIEW_WORDS.test(t)) out.push(`review or rating wording in ${head} (only the real Google reviews on the home page are quoted)`);
   // Service prices come only from data/services.json. A discount amount ("£5 off") is fine.
   for (const m of t.matchAll(/£(\d+(?:\.\d+)?)/g)) {
     if (money === "none") {

@@ -37,9 +37,9 @@ const HEALTH_TERMS = [
   "medic(?:al|ally|ine|ines|inal|ation|ations)", "clinical(?:ly)?", "physio\\w*", "chiropract\\w*", "osteo\\w*", "therapeutic(?:ally)?",
 ];
 const BODY_WORDS = "(?:tension|sleep\\w*|stress\\w*|muscles?|muscular|tight\\w*|stiff\\w*|knots?|posture|joints?|energy|breath\\w*|sore\\w*|recover\\w*|lymphatic)";
-const PROMISE_VERBS = "(?:treat(?!\\s+(?:yourself|someone))(?:s|ed|ing)?|fix(?:es|ing)?|prevent(?:s|ed|ing)?|improv(?:e|es|ing)|reduc(?:e|es|ing)|lower(?:s|ing)?|increas(?:e|es|ing)|correct(?:s|ing)?|combat(?:s|ing)?|speeds?(?: up)?|boost(?:s|ed|ing)?|eliminat(?:e|es|ed|ing)|help(?:s|ing)? (?:with|you|your))";
-// Up to three words between the verb and the body word; a comma or full stop ends the reach. "Reduced", "fixed" and
-// "improved" are left out (reduced prices, a fixed price). Ease, release, loosen and soothe are allowed on purpose:
+const PROMISE_VERBS = "(?:treat(?!\\s+(?:yourself|someone|for))(?:s|ed|ing)?|fix(?:es|ed|ing)?(?!\\s+(?:price|rate))|prevent(?:s|ed|ing)?|improv(?:e|es|ed|ing)(?!\\s+booking)|reduc(?:e|es|ed|ing)(?!\\s+(?:price|rate))|lower(?:s|ed|ing)?(?!\\s+(?:back|price))|increas(?:e|es|ed|ing)(?!\\s+(?:the\\s+)?pressure)|correct(?:s|ed|ing)?(?!\\s+(?:the\\s+)?pressure)|combat(?:s|ing)?|speed(?:s|ing)?(?: up)?|boost(?:s|ed|ing)?|eliminat(?:e|es|ed|ing)|help(?:s|ing)? (?:with|your|you(?=\\s+(?:to\\s+)?sleep)))";
+// Up to three words between the verb and the body word; a comma or full stop ends the reach. Prices, the lower
+// back, pressure and "a treat for" are ordinary wording and pass. Ease, release, loosen and soothe are allowed on purpose:
 // they say how a massage feels ("release tension"), as "tight shoulders" and "sore muscles" do.
 const PROMISE = `${PROMISE_VERBS}(?:[\\s-]+[\\w'’]+){0,3}?[\\s-]+${BODY_WORDS}`;
 export const HEALTH = new RegExp(`\\b(${[...HEALTH_TERMS, PROMISE].join("|")})\\b`, "i");

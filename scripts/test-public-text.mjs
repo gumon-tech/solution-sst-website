@@ -53,6 +53,9 @@ const allowed = [
   "Treat yourself to a sleep in", "A treatment for your muscles", "We fix a time. Your muscles can wait.",
   "Release tension", "Eases tight shoulders", "Soothes sore muscles", "Loosens stiff joints", "Works out knots", "Treatment for tight shoulders",
   "Reduced prices on Lymphatic Drainage this week", "Fixed price, no stress", "Improved booking times, less stress",
+  "A massage for the lower back and tight shoulders", "Slow strokes for your lower back and stiff neck", "Helps you relax and breathe",
+  "A quiet hour to help you unwind after a stressful week", "Let us help you ease tight shoulders", "The correct pressure for tight shoulders",
+  "Your therapist can increase the pressure on tight shoulders", "A treat for tired muscles", "Lower prices, less stress",
 ];
 for (const s of allowed) t(`health allows: ${s}`, !bad(s));
 const blocked = [
@@ -64,7 +67,7 @@ const blocked = [
   "osteopathy", "therapeutic", "swelling",
   "fixes your posture", "improves sleep", "reduces stress", "boosts your energy", "helps with stiff joints", "treats muscle tension", "treating stiff joints", "prevent stress", "Fixes those very tight knots",
   "prevents poor sleep", "Corrects your posture", "Lowers your stress levels", "Helps you sleep better", "Helping with stress",
-  "Increases energy levels", "Speeds recovery after surgery", "Better: improves your breathing", "we treat sore muscles",
+  "Increases energy levels", "Improved sleep after every massage", "Reduced stress and tension", "Speeding up recovery", "Fixed my posture", "Speeds recovery after surgery", "Better: improves your breathing", "we treat sore muscles",
 ];
 for (const s of blocked) t(`health blocks: ${s}`, bad(s));
 t("unconfirmed key stays in the export and never matches", (() => {

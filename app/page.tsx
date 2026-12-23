@@ -35,6 +35,7 @@ export default function HomePage() {
   const how = section(doc, "how-booking-works");
   const prev = section(doc, "treatments-preview");
   const roots = section(doc, "our-roots");
+  const reviews = section(doc, "reviews");
   const gift = section(doc, "gift-vouchers-strip");
   const tourTeaser = section(doc, "tour-teaser");
   const visit = section(doc, "visit");
@@ -169,6 +170,31 @@ export default function HomePage() {
               {roots.actions[0] && <ActionView action={roots.actions[0]} />}
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* Short extracts from the shop's real Google reviews, copied word for word, with their source.
+          Not in the structured data: Google does not allow a business to mark up its own reviews. */}
+      <section className="section-y" aria-labelledby="reviews-h">
+        <div className="container-x">
+          <SectionHead eyebrow={reviews.eyebrow} title={reviews.h2} id="reviews-h">
+            <Paras items={reviews.paras} />
+          </SectionHead>
+          <ul className="mt-8 grid gap-4 lg:grid-cols-3 lg:gap-6">
+            {reviews.subs.map((r, i) => (
+              <Reveal as="li" key={r.h3} i={i} className="rounded-r-md border border-stone bg-sand p-6">
+                <figure className="flex h-full flex-col justify-between gap-4">
+                  <blockquote className="text-lg">
+                    <p>“{r.paras[0]}”</p>
+                  </blockquote>
+                  <figcaption className="text-sm text-ink-2">{r.h3}, Google review</figcaption>
+                </figure>
+              </Reveal>
+            ))}
+          </ul>
+          <p className="mt-6">
+            <ActionView action={trailingActions(reviews)[0]} />
+          </p>
         </div>
       </section>
 

@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { WaButton } from "@/components/Button";
-import { isShownOn, londonDay, type Promotion } from "@/lib/promotions";
+import { isShownOn, type Promotion } from "@/lib/promotions";
+import { useLondonDay } from "@/lib/use-london-day";
 import { TAG } from "@/lib/whatsapp";
 
 export interface PromoCopy {
@@ -13,15 +13,11 @@ export interface PromoCopy {
 }
 
 /**
- * Home-page offers, anchor #promotions. `promos` are the ones live on the build day. After the page
- * loads the browser drops any offer whose last day has passed since the build, so an expired offer
- * leaves the screen without a redeploy. With nothing to show the section is not rendered at all.
+ * Home-page offers, anchor #promotions. `promos` are the ones not over yet on the build day. Only those
+ * showing that day are in the HTML; the browser then shows and hides each by its own dates (London), without a redeploy. With nothing to show the section is not rendered at all.
  */
 export function PromoCards({ promos, buildDay, copy }: { promos: Promotion[]; buildDay: string; copy: PromoCopy }) {
-  const [day, setDay] = useState(buildDay);
-  useEffect(() => {
-    setDay(londonDay());
-  }, []);
+  const day = useLondonDay(buildDay);
   const shown = promos.filter((p) => isShownOn(p, day));
   if (shown.length === 0) return null;
   return (

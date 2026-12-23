@@ -34,6 +34,11 @@ export function londonDay(now: Date = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
 
+/** Not over on `day`: showing now, or live and waiting for its first day. */
+export function isNotOver(p: Pick<Promotion, "status" | "ends">, day: string): boolean {
+  return p.status === "live" && day <= p.ends;
+}
+
 /** Shown on `day`: status live, started, and not past its last day. Ended offers never show. */
 export function isShownOn(p: Pick<Promotion, "status" | "starts" | "ends">, day: string): boolean {
   return p.status === "live" && p.starts <= day && day <= p.ends;

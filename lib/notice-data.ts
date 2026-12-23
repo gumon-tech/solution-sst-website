@@ -1,10 +1,10 @@
 import file from "@/data/notice.json";
-import { noticeShownOn, type Notice, type NoticeFile } from "@/lib/notice";
-import { londonDay } from "@/lib/promotions";
+import { type Notice, type NoticeFile } from "@/lib/notice";
+import { isNotOver, londonDay } from "@/lib/promotions";
 
-/** The notice to write into every page now, or null. The browser also hides it once its last day has passed (NoticeBand). */
+/** The notice showing now or waiting for its first day, or null. NoticeBand shows and hides it by its dates (London). */
 export function noticeForBuild(): { notice: Notice | null; buildDay: string } {
   const buildDay = londonDay();
   const n = (file as NoticeFile).notice;
-  return { notice: noticeShownOn(n, buildDay) ? n : null, buildDay };
+  return { notice: n && isNotOver(n, buildDay) ? n : null, buildDay };
 }

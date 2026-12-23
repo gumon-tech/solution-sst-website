@@ -25,7 +25,8 @@
   "phone_min_digits": 9,
   "old_number_fragments": [
     "07497",
-    "7497 493"
+    "+447497",
+    "7497 4"
   ],
   "web_tag": {
     "source": "\\[web-",

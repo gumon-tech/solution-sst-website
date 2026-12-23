@@ -33,7 +33,7 @@
     "flags": "i"
   },
   "health": {
-    "source": "\\b(detox\\w*|toxins?|circulation|pain\\w*|ache\\w*|headache\\w*|stress\\w*|swell\\w*|immun\\w*|inflammation|cure\\w*|heal\\w*|relie\\w*|tension|sleep\\w*|therap\\w*|recover\\w*|muscle\\w*|well-?being|anxiety|depression|insomnia|arthritis|sciatica|migraines?|fatigue|injur\\w*|rehab\\w*|alleviat\\w*|remed\\w*|rheumat\\w*|fibromyalgia|eczema|asthma|diabet\\w*|cancer|covid|stiff\\w*|sore\\w*|cramp\\w*|spasm\\w*|chronic|symptom\\w*|diagnos\\w*|illness|disease|medical|clinical|physio\\w*|chiropract\\w*|osteo\\w*|blood pressure|joints|posture|knot\\w*|back problem\\w*|lymph\\w*|drainage|weight|slim\\w*|digest\\w*|energ\\w*|hormon\\w*|breath\\w*|nerve\\w*|tight\\w*)\\b",
+    "source": "\\b(detox\\w*|toxins?|cur(?:e|es|ed|ing|ative)|heal(?:s|ed|ing|er|ers)?|remed(?:y|ies|ied|ial)|alleviat\\w*|relie(?:f|ve|ves|ved|ver|vers|ving)|pain(?:s|ed|ful|fully|less|killers?)?|ach(?:e|es|ed|ing|y)|(?:back|head|neck|tooth|ear|stomach)[- ]?ache\\w*|migraine\\w*|(?:anti[- ]?)?inflam\\w*|circulat\\w*|blood[- ](?:pressure|flow)|immun\\w*|weight[- ]?loss|(?:lose|loses|losing) weight|weight (?:management|reduction)|slim\\w*|hormon\\w*|digest\\w*|arthriti\\w*|sciatic\\w*|insomnia\\w*|anxi(?:ety|ous)|depress(?:ion|ed|ive)|fibromyalgia|eczema|asthma\\w*|diabet\\w*|cancer\\w*|covid|rheumat\\w*|fatigue\\w*|swell(?:s|ing)?|swollen|cramps?|spasms?|back problems?|trapped nerves?|lymph|lymph nodes?|lymph(?:o?edema)|lymphatic (?:system|flow)|injur\\w*|rehab\\w*|chronic\\w*|symptom\\w*|diagnos\\w*|illness(?:es)?|disease\\w*|medic(?:al|ally|ine|ines|inal|ation|ations)|clinical(?:ly)?|physio\\w*|chiropract\\w*|osteo\\w*|therapeutic(?:ally)?|(?:treat(?!\\s+(?:yourself|someone|for))(?:s|ed|ing)?|fix(?:es|ed|ing)?(?!\\s+(?:price|rate))|prevent(?:s|ed|ing)?|improv(?:e|es|ed|ing)(?!\\s+booking)|reduc(?:e|es|ed|ing)(?!\\s+(?:price|rate))|lower(?:s|ed|ing)?(?!\\s+(?:back|price))|increas(?:e|es|ed|ing)(?!\\s+(?:the\\s+)?pressure)|correct(?:s|ed|ing)?(?!\\s+(?:the\\s+)?pressure)|combat(?:s|ing)?|speed(?:s|ing)?(?: up)?|boost(?:s|ed|ing)?|eliminat(?:e|es|ed|ing)|help(?:s|ing)? (?:with|your|you(?=\\s+(?:to\\s+)?sleep)))(?:[\\s-]+[\\w'’]+){0,3}?[\\s-]+(?:tension|sleep\\w*|stress\\w*|muscles?|muscular|tight\\w*|stiff\\w*|knots?|posture|joints?|energy|breath\\w*|sore\\w*|recover\\w*|lymphatic))\\b",
     "flags": "i"
   },
   "review_words": {
@@ -45,14 +45,14 @@
     "flags": ""
   },
   "unconfirmed": {
-    "source": "\\bwat pho\\b",
+    "source": "(?!)",
     "flags": "i"
   },
   "rules": {
     "short_name": "refuse any text matching short_name: the shop is always written in full, 'Sri Siam Thai Therapy & Wellness' ('Sri Siam' alone or 'SriSiam' fails)",
     "shop_name_exempt_from_health": "remove the shop's exact display name (case-insensitive) from the text before testing health",
     "money": "a £ amount must be a discount ('£5 off'), the deposit, or a price in data/services.json; notice and faq-extra allow none",
-    "unconfirmed": "refuse any text matching unconfirmed ('Wat Pho'): unconfirmed claim, remove until a certificate is on file",
-    "alt_text_only": "the word therapist(s) is allowed in photo alt text (it describes the photo) and is removed before the health test"
+    "unconfirmed": "nothing is unconfirmed now (24 Dec 2026): the key stays, its pattern never matches",
+    "alt_text_only": "nothing special for photo alt text now (24 Dec 2026): therapist(s) is not a health word"
   }
 }

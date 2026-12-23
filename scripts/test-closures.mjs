@@ -19,7 +19,7 @@ runCases("validate-closures.mjs", [
   ["empty label", file([c({ label: "" })]), false],
   ["label over 40", file([c({ label: "x".repeat(41) })]), false],
   ["label with emoji", file([c({ label: "Christmas \u{1F384}" })]), false],
-  ["label with health wording", file([c({ label: "Sick leave and recovery" })]), false],
+  ["label with health wording", file([c({ label: "Closed for a back injury" })]), false],
   ["label with price", file([c({ label: "Closed, £5 off after" })]), false],
   ["hours opens after closes", file([c({ hours: { opens: "18:00", closes: "13:00" } })]), false],
   ["hours odd minutes", file([c({ hours: { opens: "13:07", closes: "18:00" } })]), false],

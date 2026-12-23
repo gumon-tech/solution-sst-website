@@ -3,7 +3,7 @@ slug: lymphatic-drainage-massage
 title: "Lymphatic Drainage Massage in Greenwich, Cutty Sark"
 description: "Lymphatic drainage massage in Greenwich, Cutty Sark: a gentle, rhythmic massage with light, flowing, precise strokes. Choose your length and book on WhatsApp."
 h1: "Lymphatic Drainage Massage in Greenwich, Cutty Sark"
-card: "A gentle, rhythmic massage with light, flowing strokes, given with precise, unhurried hands."
+card: "A gentle, rhythmic massage with light, flowing strokes that may leave you feeling calm and refreshed."
 hero_image: orchid-stones
 secondary_image: hands-back-b
 also_like: [aromatherapy-massage, thai-foot-massage]
@@ -36,7 +36,7 @@ Eyebrow: Choose your length
 
 If you are used to firmer massage, this may feel unexpectedly light. The strokes are gentle, precise and rhythmic, and they flow lightly from one to the next.
 
-It can feel calm and unhurried.
+It can feel calm and unhurried, and you may leave feeling calm and refreshed.
 
 ## focus
 

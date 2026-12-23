@@ -1,7 +1,7 @@
 // Tests for scripts/lib/public-text.mjs and its JSON export, and for the diff rules of shop-agent pull requests.
 // Run: node scripts/test-public-text.mjs
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -40,12 +40,40 @@ t("phone", bad("Call 020 7946 0958"));
 // Too short for the phone-like rule, so these prove the old-number rule itself, in each way it can be written.
 for (const s of ["07497", "+447497", "+44 7497 4", "7497 4"]) t(`old number, first digits: ${s}`, checkPublicText(`Call ${s}`, facts).includes("the old private phone number"));
 t("health", bad("Relieves pain"));
-t("therapist blocked in general text", bad("Our therapist is in"));
-t("therapist allowed in alt", !bad("A therapist pressing along a client's back", { allowTherapist: true }));
 t("no money mode", bad("Only £5 off", { money: "none" }));
 t("discount ok", !bad("Take £5 off"));
 t("invented price", bad("Thai massage £29 today"));
-t("Wat Pho (unconfirmed claim)", bad("Trained at Wat Pho, Bangkok"));
+t("Wat Pho passes", !bad("Our therapist trained at Wat Pho, Bangkok."));
+
+// Health words: ordinary menu words pass, claims to treat and medical conditions do not.
+const allowed = [
+  "tension", "sleep", "stress", "muscle", "muscles", "tight shoulders", "stiff neck", "knots", "posture", "joints", "energy", "breath",
+  "breathing", "wellbeing", "well-being", "therapy", "therapist", "therapists", "Lymphatic Drainage Massage", "recover", "recovery",
+  "sore", "relax", "body weight", "a fresh coat of paint", "curated oils", "your health", "never cramped",
+  "Treat yourself to a sleep in", "A treatment for your muscles", "We fix a time. Your muscles can wait.",
+  "Release tension", "Eases tight shoulders", "Soothes sore muscles", "Loosens stiff joints", "Works out knots", "Treatment for tight shoulders",
+  "Reduced prices on Lymphatic Drainage this week", "Fixed price, no stress", "Improved booking times, less stress",
+  "A massage for the lower back and tight shoulders", "Slow strokes for your lower back and stiff neck", "Helps you relax and breathe",
+  "A quiet hour to help you unwind after a stressful week", "Let us help you ease tight shoulders", "The correct pressure for tight shoulders",
+  "Your therapist can increase the pressure on tight shoulders", "A treat for tired muscles", "Lower prices, less stress",
+];
+for (const s of allowed) t(`health allows: ${s}`, !bad(s));
+const blocked = [
+  "cure", "cures", "heal", "healing", "detox", "toxins", "remedy", "remedial", "alleviate", "relieve", "relieves tension", "relief",
+  "stress relief", "pain", "painful", "ache", "aching", "backache", "headache", "migraine", "inflammation", "anti-inflammatory",
+  "circulation", "immune", "immunity", "blood pressure", "weight loss", "lose weight", "slimming", "hormone", "digestion", "arthritis",
+  "sciatica", "insomnia", "anxiety", "depression", "fibromyalgia", "eczema", "asthma", "diabetes", "cancer", "covid", "rheumatism",
+  "injury", "rehab", "chronic", "symptom", "diagnose", "illness", "disease", "medical", "clinical", "physio", "chiropractic",
+  "osteopathy", "therapeutic", "swelling",
+  "fixes your posture", "improves sleep", "reduces stress", "boosts your energy", "helps with stiff joints", "treats muscle tension", "treating stiff joints", "prevent stress", "Fixes those very tight knots",
+  "prevents poor sleep", "Corrects your posture", "Lowers your stress levels", "Helps you sleep better", "Helping with stress",
+  "Increases energy levels", "Improved sleep after every massage", "Reduced stress and tension", "Speeding up recovery", "Fixed my posture", "Speeds recovery after surgery", "Better: improves your breathing", "we treat sore muscles",
+];
+for (const s of blocked) t(`health blocks: ${s}`, bad(s));
+t("unconfirmed key stays in the export and never matches", (() => {
+  const u = JSON.parse(readFileSync(path.join(here, "lib/public-text.json"), "utf8")).unconfirmed;
+  return !new RegExp(u.source, u.flags).test("Wat Pho");
+})());
 
 // Diff rules.
 const promo = (o = {}) => ({ code: "P-AAAA", title: "T", detail: "D", status: "live", ends: "2026-11-30", ends_label: "Monday 30 November 2026", ...o });

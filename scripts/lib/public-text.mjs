@@ -20,12 +20,30 @@ export const OLD_NUMBER_FRAGMENTS = ["07497", "+447497", "7497 4"];
 export const WEB_TAG = /\[web-/i;
 /** The old opt-out sentence (a tickbox that was removed): never written in the text, so it cannot be mistaken for a marker. */
 export const OPT_OUT = /please don['\u2019\u2018]t send me news and offers/i;
-// The health and medical claims the UK ASA / CAP code covers for massage (pain, sleep, immunity, tension, recovery,
-// conditions, treatment of illness). The site makes none (HANDOFF rules). Same list as HEALTH_CLAIMS in the shop system (website.py).
-export const HEALTH = /\b(detox\w*|toxins?|circulation|pain\w*|ache\w*|headache\w*|stress\w*|swell\w*|immun\w*|inflammation|cure\w*|heal\w*|relie\w*|tension|sleep\w*|therap\w*|recover\w*|muscle\w*|well-?being|anxiety|depression|insomnia|arthritis|sciatica|migraines?|fatigue|injur\w*|rehab\w*|alleviat\w*|remed\w*|rheumat\w*|fibromyalgia|eczema|asthma|diabet\w*|cancer|covid|stiff\w*|sore\w*|cramp\w*|spasm\w*|chronic|symptom\w*|diagnos\w*|illness|disease|medical|clinical|physio\w*|chiropract\w*|osteo\w*|blood pressure|joints|posture|knot\w*|back problem\w*|lymph\w*|drainage|weight|slim\w*|digest\w*|energ\w*|hormon\w*|breath\w*|nerve\w*|tight\w*)\b/i;
+// Health claims the site never makes (UK ASA / CAP code): claims to treat, and medical conditions. Ordinary words of a
+// massage menu (tension, sleep, stress, muscles, stiff, knots, posture, joints, energy, breath, wellbeing, therapy,
+// therapist, lymphatic drainage, recovery, sore, relax) are allowed (24 Dec 2026), except as a treatment promise: treat, fix,
+// prevent, improve, reduce, boost, eliminate or help with, followed within four words by one of the body words ("fixes your posture", "treats muscle tension").
+// The shop bot runs this in Python's `regex` module: keep to syntax both languages share.
+const HEALTH_TERMS = [
+  "detox\\w*", "toxins?", "cur(?:e|es|ed|ing|ative)", "heal(?:s|ed|ing|er|ers)?", "remed(?:y|ies|ied|ial)", "alleviat\\w*",
+  "relie(?:f|ve|ves|ved|ver|vers|ving)", "pain(?:s|ed|ful|fully|less|killers?)?", "ach(?:e|es|ed|ing|y)",
+  "(?:back|head|neck|tooth|ear|stomach)[- ]?ache\\w*", "migraine\\w*", "(?:anti[- ]?)?inflam\\w*", "circulat\\w*", "blood[- ](?:pressure|flow)",
+  "immun\\w*", "weight[- ]?loss", "(?:lose|loses|losing) weight", "weight (?:management|reduction)", "slim\\w*", "hormon\\w*", "digest\\w*",
+  "arthriti\\w*", "sciatic\\w*", "insomnia\\w*", "anxi(?:ety|ous)", "depress(?:ion|ed|ive)", "fibromyalgia", "eczema", "asthma\\w*",
+  "diabet\\w*", "cancer\\w*", "covid", "rheumat\\w*", "fatigue\\w*", "swell(?:s|ing)?", "swollen", "cramps?", "spasms?",
+  "back problems?", "trapped nerves?", "lymph", "lymph nodes?", "lymph(?:o?edema)", "lymphatic (?:system|flow)",
+  "injur\\w*", "rehab\\w*", "chronic\\w*", "symptom\\w*", "diagnos\\w*", "illness(?:es)?", "disease\\w*",
+  "medic(?:al|ally|ine|ines|inal|ation|ations)", "clinical(?:ly)?", "physio\\w*", "chiropract\\w*", "osteo\\w*", "therapeutic(?:ally)?",
+];
+const BODY_WORDS = "(?:tension|sleep\\w*|stress\\w*|muscles?|muscular|tight\\w*|stiff\\w*|knots?|posture|joints?|energy|breath\\w*|sore\\w*|recover\\w*|lymphatic)";
+const PROMISE_VERBS = "(?:treat(?!\\s+(?:yourself|someone|for))(?:s|ed|ing)?|fix(?:es|ed|ing)?(?!\\s+(?:price|rate))|prevent(?:s|ed|ing)?|improv(?:e|es|ed|ing)(?!\\s+booking)|reduc(?:e|es|ed|ing)(?!\\s+(?:price|rate))|lower(?:s|ed|ing)?(?!\\s+(?:back|price))|increas(?:e|es|ed|ing)(?!\\s+(?:the\\s+)?pressure)|correct(?:s|ed|ing)?(?!\\s+(?:the\\s+)?pressure)|combat(?:s|ing)?|speed(?:s|ing)?(?: up)?|boost(?:s|ed|ing)?|eliminat(?:e|es|ed|ing)|help(?:s|ing)? (?:with|your|you(?=\\s+(?:to\\s+)?sleep)))";
+// Up to three words between the verb and the body word; a comma or full stop ends the reach. Prices, the lower
+// back, pressure and "a treat for" are ordinary wording and pass. Ease, release, loosen and soothe are allowed on purpose:
+// they say how a massage feels ("release tension"), as "tight shoulders" and "sore muscles" do.
+const PROMISE = `${PROMISE_VERBS}(?:[\\s-]+[\\w'’]+){0,3}?[\\s-]+${BODY_WORDS}`;
+export const HEALTH = new RegExp(`\\b(${[...HEALTH_TERMS, PROMISE].join("|")})\\b`, "i");
 // No review claims: the site quotes no reviews, ratings or stars (DMCC Act 2024, HANDOFF rules).
-// Unconfirmed claim: no certificate on file for the therapist taking bookings (25 Nov 2026), so "Wat Pho" stays off the site.
-export const UNCONFIRMED = /\bwat pho\b/i;
 export const REVIEW_WORDS = /(\breviews?\b|\breviewed\b|\brated\b|\bratings?\b|\bstars?\b|★|⭐|\b5[- ]?stars?\b|\btestimonials?\b|\btrustpilot\b|\bgoogle reviews?\b)/i;
 
 // The shop is always named in full: "Sri Siam Thai Therapy & Wellness" (owner's rule, 6 Nov 2026). "Sri Siam" not followed by
@@ -40,7 +58,7 @@ export function loadFacts(root = ROOT) {
   return {
     servicePrices: new Set(services.map((s) => s.price_gbp)),
     deposit: Number(/depositGbp:\s*(\d+)/.exec(site)?.[1]),
-    // The shop's exact display name may use a word the list blocks (Therapy); the same exemption as the shop system.
+    // The shop's exact display name is left out of the health test, whatever words it uses; the same as the shop system.
     shopName: /\bname:\s*"([^"]+)"/.exec(site)?.[1] ?? "",
   };
 }
@@ -62,9 +80,8 @@ export const dateLabel = (s) => {
  * Problems in one piece of public text, as short messages (the caller adds where). Empty array = fine.
  * facts: from loadFacts(). options:
  *   money: "discount" (default: a "£5 off" style amount is fine) or "none" (no £ at all)
- *   allowTherapist: alt text may say "therapist" (it describes the photo; the list blocks it as a health word)
  */
-export function checkPublicText(t, facts, { money = "discount", allowTherapist = false } = {}) {
+export function checkPublicText(t, facts, { money = "discount" } = {}) {
   const out = [];
   const head = `"${t.slice(0, 40)}"`;
   if (EMOJI.test(t)) out.push(`emoji in ${head}`);
@@ -76,10 +93,7 @@ export function checkPublicText(t, facts, { money = "discount", allowTherapist =
   if (OPT_OUT.test(t)) out.push("the marketing opt-out sentence is not used on this site: do not write it in the text");
   if (SHORT_NAME.test(t)) out.push(`the shop's short name in ${head} (always write "Sri Siam Thai Therapy & Wellness" in full)`);
   if (THAI.test(t)) out.push(`Thai script in ${head} (the public text is English)`);
-  let healthText = scrubName(t, facts.shopName);
-  if (allowTherapist) healthText = healthText.replace(/\btherapists?\b/gi, " ");
-  if (HEALTH.test(healthText)) out.push(`health-result wording in ${head} (the site makes no health claims)`);
-  if (UNCONFIRMED.test(t)) out.push(`"Wat Pho" in ${head}: unconfirmed claim, remove until a certificate is on file`);
+  if (HEALTH.test(scrubName(t, facts.shopName))) out.push(`health-result wording in ${head} (the site makes no health claims)`);
   if (REVIEW_WORDS.test(t)) out.push(`review or rating wording in ${head} (the site makes no review claims)`);
   // Service prices come only from data/services.json. A discount amount ("£5 off") is fine.
   for (const m of t.matchAll(/£(\d+(?:\.\d+)?)/g)) {

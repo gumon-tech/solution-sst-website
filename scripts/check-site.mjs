@@ -589,15 +589,19 @@ for (const [rel, html] of pageFiles) {
 
 // ---- ad click reference (lib/site.ts googleAds.clickEndpoint, lib/clickref.ts, components/AdSource.tsx) ----
 // endpoint "": nothing of it is built (no code derivation, no click-reference chunk, no data-wa-tag, no consent
-// text version in the consent key) and the privacy notice and the banner keep today's words.
+// text version in the consent key, nothing that stores a click) and the privacy notice and the banner keep today's words.
 // endpoint set: https only (http://localhost builds are for local tests and fail here), the Ads id is set, the
 // retention is filled in (not TBC), the endpoint is in client JS only (never in HTML), the code and the POST live
-// only in a lazy chunk, the consent key carries the text version, and the notice describes it all.
+// only in a lazy chunk, the consent key carries the text version, and the notice describes it all,
+// with the name of the stored click and the days it is kept (also in the banner).
 {
   const endpoint = /clickEndpoint:\s*"([^"]*)"/.exec(site)?.[1];
   const siteId = /siteId:\s*"([^"]*)"/.exec(site)?.[1];
   const retention = /clickRetention:\s*"([^"]*)"/.exec(site)?.[1];
   const logRetention = /clickLogRetention:\s*"([^"]*)"/.exec(site)?.[1];
+  const keepDays = /clickKeepDays:\s*(\d+)\b/.exec(site)?.[1];
+  // lib/clickstore.ts CLICK_STORE_KEY, named in the notice.
+  const STORE_KEY = "ads-click";
   // This shop's id everywhere: the shop bot's SHOP_ID (shop-agent, k8s namespace shop-sst), named in README and in
   // .github/workflows/auto-merge-shop-agent.yml. The click reference must use it and only this shop's endpoint.
   const SHOP_ID = "sst";
@@ -608,9 +612,9 @@ for (const [rel, html] of pageFiles) {
   const privText = stripTags(privHtml.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<style[\s\S]*?<\/style>/g, ""));
   const assets = files.filter((f) => /\.(html|js|css)$/.test(f)).map((f) => [path.relative(OUT, f), read(f)]);
   const SECTION = "Linking a booking to one of our ads";
-  if (endpoint === undefined || siteId === undefined || retention === undefined || logRetention === undefined) fail("lib/site.ts: googleAds { clickEndpoint, siteId, clickRetention, clickLogRetention } not found");
+  if (endpoint === undefined || siteId === undefined || retention === undefined || logRetention === undefined || keepDays === undefined) fail("lib/site.ts: googleAds { clickEndpoint, siteId, clickKeepDays, clickRetention, clickLogRetention } not found");
   else if (!endpoint) {
-    const TRACE = /clickref|CLICK_REF|23456789BCDFGHJKMNPQRSTVWXZ|2-9BCDFGHJKMNPQRSTVWXZ|waTag|wa-tag|ads-consent:change|click_retention|click_log_retention|click_ref|google_ads_only|booking system|Linking a booking/;
+    const TRACE = /clickref|CLICK_REF|ads-click|CLICK_KEEP|click_keep_days|23456789BCDFGHJKMNPQRSTVWXZ|2-9BCDFGHJKMNPQRSTVWXZ|waTag|wa-tag|ads-consent:change|click_retention|click_log_retention|click_ref|google_ads_only|booking system|Linking a booking/;
     for (const [rel, t] of assets) {
       const m = TRACE.exec(t);
       if (m) fail(`${rel}: contains "${m[0]}" while googleAds.clickEndpoint is empty (the click reference must not be built)`);
@@ -619,7 +623,7 @@ for (const [rel, html] of pageFiles) {
   } else {
     let cv = "";
     try {
-      cv = consentVersion(root, siteId, retention, logRetention);
+      cv = consentVersion(root, siteId, retention, logRetention, keepDays);
     } catch (e) {
       fail(String(e.message ?? e));
     }
@@ -645,7 +649,7 @@ for (const [rel, html] of pageFiles) {
     if (!/^[A-Za-z0-9._-]{1,32}$/.test(cv)) fail(`consent text version "${cv}" is not [A-Za-z0-9._-]{1,32}`);
     // The banner (rendered in the browser from the props in every page) must say what is shared and with whom.
     for (const [rel, html] of pageFiles) {
-      for (const w of ["booking system", "click reference"]) if (!html.includes(w)) fail(`${rel}: the cookie banner text lacks "${w}" while the click reference is on`);
+      for (const w of ["booking system", "click reference", `click reference in your browser for up to ${keepDays} days`]) if (!html.includes(w)) fail(`${rel}: the cookie banner text lacks "${w}" while the click reference is on`);
     }
     for (const [rel, html] of pageFiles) if (html.includes(endpoint)) fail(`${rel}: the HTML contains the click-reference endpoint (it belongs in client JS only)`);
     if (!assets.some(([rel, t]) => rel.endsWith(".js") && t.includes(endpoint))) fail("the click-reference endpoint is not in the client JS");
@@ -659,10 +663,11 @@ for (const [rel, html] of pageFiles) {
       }
       if (/ad_personalization:"granted"/.test(t)) fail(`${rel}: click-reference chunk says ad_personalization granted`);
     }
+    if (!assets.some(([rel, t]) => rel.endsWith(".js") && t.includes(`"${STORE_KEY}"`))) fail(`the stored click's key "${STORE_KEY}" is not in the client JS`);
     if (cv && !assets.some(([rel, t]) => rel.endsWith(".js") && t.includes(cv))) fail(`consent text version "${cv}" not found in the client JS`);
     if (assets.some(([rel, t]) => rel.endsWith(".js") && t.includes('"ads-consent:v1"'))) fail('consent key is still "ads-consent:v1" while the click reference is on (it must carry the text version)');
-    for (const w of [SECTION, "our booking system", "Gumon Technology", "only with your consent", "Cookie settings", "IP address", "before it is reported to Google", retention, logRetention]) if (!privText.includes(w)) fail(`/privacy/: lacks "${w}" while googleAds.clickEndpoint is set`);
-    if (/click_retention|click_log_retention|\bTBC\b/.test(privText)) fail("/privacy/: has an unfilled click-reference retention");
+    for (const w of [SECTION, "our booking system", "Gumon Technology", "only with your consent", "Cookie settings", "IP address", "before it is reported to Google", `under the name ${STORE_KEY}`, `for up to ${keepDays} days after you arrived from the ad`, retention, logRetention]) if (!privText.includes(w)) fail(`/privacy/: lacks "${w}" while googleAds.clickEndpoint is set`);
+    if (/click_retention|click_log_retention|click_keep_days|\bTBC\b/.test(privText)) fail("/privacy/: has an unfilled click-reference retention");
   }
 }
 

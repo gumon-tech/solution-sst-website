@@ -66,7 +66,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </a>
         {/* Off (renders nothing, loads nothing) while SITE.googleAds.id is empty. Early in the DOM so keyboard users meet it first. */}
         {ads.id && cookies ? (
-          <AdsConsent adsId={ads.id} conversionLabel={ads.conversionLabel} conversionValue={ads.conversionValue} currency={ads.currency} text={cookies.banner} buttonClassName="btn btn-primary" linkClassName="link" />
+          <AdsConsent adsId={ads.id} conversionLabel={ads.conversionLabel} conversionValue={ads.conversionValue} currency={ads.currency} text={cookies.banner} layout={ads.consentLayout} barPaths={["/terms/"]} acceptClassName="btn btn-primary" rejectClassName="btn border-[1.5px] border-ink-2 bg-gray-200 text-ink hover:bg-gray-300" linkClassName="link" />
         ) : null}
         <Header />
         <NoticeBand notice={notice} buildDay={buildDay} />

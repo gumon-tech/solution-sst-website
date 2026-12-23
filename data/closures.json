@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-11-05T22:19:19Z",
+  "updated_at": "2026-12-23T05:15:00Z",
   "closures": [
     {
       "code": "C-T052219",
@@ -8,6 +8,22 @@
       "to": "2027-12-11",
       "hours": null,
       "status": "withdrawn"
+    },
+    {
+      "code": "C-XM26",
+      "label": "Christmas",
+      "from": "2026-12-24",
+      "to": "2026-12-27",
+      "hours": null,
+      "status": "live"
+    },
+    {
+      "code": "C-NY27",
+      "label": "New Year",
+      "from": "2026-12-30",
+      "to": "2027-01-01",
+      "hours": null,
+      "status": "live"
     }
   ]
 }

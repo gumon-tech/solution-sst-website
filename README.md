@@ -122,7 +122,7 @@ Compares `data/<concern>.json` at `HEAD^1` (main) with `HEAD` (the merge result)
 
 ### promotions (`data/promotions.json`)
 
-- The home page shows an offers section, anchor `#promotions`, only for offers with `status: "live"` and today (London) between `starts` and `ends`. No live offer means no section. Ended offers are not written into the HTML; the browser also hides an offer whose last day has passed since the build, and `pages.yml` rebuilds every night just after midnight London.
+- The home page shows an offers section, anchor `#promotions`, only for offers with `status: "live"` and today (London) between `starts` and `ends`. No live offer means no section. The browser shows and hides each offer by its own dates at midnight London (`lib/use-london-day.ts`), so nothing waits for the nightly rebuild in `pages.yml`. Ended offers are not in the page at all. An offer that has not started is only in the page's script data; `check-not-started.mjs` fails if its words reach the text, the metadata or the JSON-LD.
 - Schema (one object per offer, no other keys): `code` (`P-AB12`), `title` (80), `eyebrow` (60), `detail` (400), `points[]` (4 x 60), `offer` (160), `message` (200), `image` (`null`, or an existing `/img/...` file), `illustrative`, `starts`, `ends` (YYYY-MM-DD), `ends_label` (e.g. `Monday 30 November 2026`), `status` (`live`, `ended`, `draft`). File level: `updated_at`, optional `note`. The Book button is `message` plus the tag `[web-PR]`, added by `lib/whatsapp.ts`.
 - `check-site.mjs` checks the home page shows exactly the offers live today.
 
@@ -136,7 +136,7 @@ Compares `data/<concern>.json` at `HEAD^1` (main) with `HEAD` (the merge result)
 
 ### notice (`data/notice.json`)
 
-`{"updated_at": ..., "notice": null}` or `"notice": {"code": "N-7K2Q", "text": "...", "starts": "2026-12-01", "ends": "2026-12-26", "link": "/visit/", "status": "live"}`. `text` 20 to 140 characters, one line, no `*`, no `£`, not the words today, now, tonight or tomorrow (a static site rebuilt nightly cannot carry same-day messages; the bot answers those in chat); `starts` <= `ends`, at most 62 days; `link` `null` or one of `/visit/ /treatments/ /gift-vouchers/ /faq/ /about/ /careers/`; `status` `live` or `ended`; `code` `N-[A-Z0-9]{2,20}`. One notice at a time; the bot replaces the object. Rendered as `NoticeBand` (`id="notice"`, `role="status"`) under the header on every page, only when live on the build day; the browser hides it once its last day has passed. `check-site` requires the band on every page iff a notice is live today.
+`{"updated_at": ..., "notice": null}` or `"notice": {"code": "N-7K2Q", "text": "...", "starts": "2026-12-01", "ends": "2026-12-26", "link": "/visit/", "status": "live"}`. `text` 20 to 140 characters, one line, no `*`, no `£`, not the words today, now, tonight or tomorrow (a static site rebuilt nightly cannot carry same-day messages; the bot answers those in chat); `starts` <= `ends`, at most 62 days; `link` `null` or one of `/visit/ /treatments/ /gift-vouchers/ /faq/ /about/ /careers/`; `status` `live` or `ended`; `code` `N-[A-Z0-9]{2,20}`. One notice at a time; the bot replaces the object. Rendered as `NoticeBand` (`id="notice"`, `role="status"`) under the header on every page, only between `starts` and `ends`; the browser shows and hides it at midnight London, without a rebuild. Before `starts` it is only in the script data (`check-not-started.mjs`). `check-site` requires the band on every page iff a notice is live today.
 
 ### faq-extra (`data/faq-extra.json`)
 

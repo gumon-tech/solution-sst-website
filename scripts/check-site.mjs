@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { consentVersion } from "./lib/consent-version.mjs";
 import { findMetadata } from "./lib/image-metadata.mjs";
+import { OLD_NUMBER_FRAGMENTS } from "./lib/public-text.mjs";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.join(root, "out");
@@ -62,7 +63,7 @@ const TEXT = /\.(html|txt|xml|js|css|json|map|webmanifest|svg)$/;
 for (const f of files) {
   if (!TEXT.test(f)) continue;
   const t = read(f);
-  if (t.includes("07497") || t.includes("7497 493")) fail(`${path.relative(OUT, f)} contains the old phone number (7497)`);
+  if (OLD_NUMBER_FRAGMENTS.some((s) => t.includes(s))) fail(`${path.relative(OUT, f)} contains the old phone number (7497)`);
   if (t.includes("room-wood-purple")) fail(`${path.relative(OUT, f)} references room-wood-purple (not the shop's room, removed 2026-11-05)`);
 }
 

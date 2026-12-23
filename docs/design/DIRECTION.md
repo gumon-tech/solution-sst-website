@@ -367,7 +367,7 @@ The register is independent of Taitam-D's (different shop, different counts). Th
 
 Article rule for `{{name}}`: "an" before Aromatherapy Massage, "a" before everything else; implement as a tiny helper (`/^[aeiou]/i`) so a renamed row stays grammatical.
 
-The phone number is also offered for voice: `tel:+447903653786`, displayed as "07903 653786", always with the line "call it as a normal phone call; WhatsApp voice and video calls do not connect on this number". The number 07497 493585 must not appear anywhere (grep the build output for `7497` in CI; `scripts/validate-services.mjs` is a good place to add that check).
+The phone number is also offered for voice: `tel:+447903653786`, displayed as "07903 653786", always with the line "call it as a normal phone call; WhatsApp voice and video calls do not connect on this number". The shop's old private number must not appear anywhere on the site, and is not written in this public repository either (`scripts/check-site.mjs` and `scripts/lib/public-text.mjs` block it by its first digits).
 
 ---
 

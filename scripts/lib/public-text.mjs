@@ -15,7 +15,8 @@ export const LINK = /https?:\/\/|www\./i;
 export const EMAIL = /[\w.+-]+@[\w-]+\.[\w.-]+/;
 export const PHONE_LIKE = /(?<![\w])\+?\d[\d\s().-]{7,}\d/;
 export const PHONE_MIN_DIGITS = 9;
-export const OLD_NUMBER_FRAGMENTS = ["07497", "7497 493"];
+// First digits only: this repository is public, so the full number is never written here.
+export const OLD_NUMBER_FRAGMENTS = ["07497", "+447497", "7497 4"];
 export const WEB_TAG = /\[web-/i;
 /** The old opt-out sentence (a tickbox that was removed): never written in the text, so it cannot be mistaken for a marker. */
 export const OPT_OUT = /please don['\u2019\u2018]t send me news and offers/i;

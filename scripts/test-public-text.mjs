@@ -37,7 +37,8 @@ t("emoji", bad("Open \u{1F389}"));
 t("Thai", bad("เปิด"));
 t("link", bad("see www.example.com"));
 t("phone", bad("Call 020 7946 0958"));
-t("old number", bad("07497 493585"));
+// Too short for the phone-like rule, so these prove the old-number rule itself, in each way it can be written.
+for (const s of ["07497", "+447497", "+44 7497 4", "7497 4"]) t(`old number, first digits: ${s}`, checkPublicText(`Call ${s}`, facts).includes("the old private phone number"));
 t("health", bad("Relieves pain"));
 t("therapist blocked in general text", bad("Our therapist is in"));
 t("therapist allowed in alt", !bad("A therapist pressing along a client's back", { allowTherapist: true }));

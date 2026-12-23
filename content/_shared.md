@@ -50,13 +50,13 @@ Legal line: © {{year}} Sri Siam Thai Therapy & Wellness. Website by Gumon Techn
 
 ## cookie-banner (read only when lib/site.ts googleAds.id is set, and may be left out otherwise; the settings button sits in the footer of every page and on the privacy notice)
 
-While the ad click reference is on (lib/site.ts googleAds.clickEndpoint set), the consent text version ("cv") is worked out from this section as shown then, plus the Google Ads and click-reference wording of the privacy notice (scripts/lib/consent-version.mjs). Any change to them gives a new version, which asks everyone again; there is nothing to bump by hand.
+While the ad click reference is on (lib/site.ts googleAds.clickEndpoint set), the consent text version ("cv") is worked out from this section as shown then, plus the click-reference wording of the privacy notice (scripts/lib/consent-version.mjs). Any change to them gives a new version, which asks everyone again; there is nothing to bump by hand.
 
-- Title: Your cookie choice
+- Region label: Cookie choice
 
 {{#if click_ref}}
 
-- Text: With your permission, we and Google use cookies to measure our ads. If you came from an ad, we also keep its click reference in your browser for up to {{click_keep_days}} days, share it with our booking system, and tell Google if you book or visit and what you paid. None of this happens unless you accept, and you can book either way.
+- Text: We would like to use Google Ads cookies to see which of our ads lead people to our WhatsApp buttons. If you came from one of our ads, we also share its click reference with our booking system when you tap a WhatsApp button, so we can tell Google when it led to a booking. Nothing from Google loads and nothing is shared unless you accept.
 
 {{else}}
 
@@ -67,8 +67,8 @@ While the ad click reference is on (lib/site.ts googleAds.clickEndpoint set), th
 - Privacy link: Privacy notice -> /privacy/
 - Accept button: Accept
 - Reject button: Reject
-- After accepting: You have accepted. Reject stops this from now on.
-- After rejecting: You have rejected.
+- After accepting: You have accepted these cookies.
+- After rejecting: You have rejected these cookies.
 - Settings button: Cookie settings
 
 ## hours (data/hours.json)

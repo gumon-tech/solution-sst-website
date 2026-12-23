@@ -1,14 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CONSENT_STORAGE_KEY,
-  canReadStorage,
+  clearAdStorage,
   deny,
   grant,
-  otherVersionChoice,
   readChoice,
   sendConversion,
   whatsAppSourceTag,
@@ -23,18 +21,14 @@ import css from "./AdsConsentBanner.module.css";
 /**
  * Cookie banner + consent-gated Google Ads tag + WhatsApp conversion hook, in one client island.
  * Shop-neutral: the Ads id, the conversion label, every word and the button/link classes come in
- * as props. Logic and storage rules: lib/consent.ts. Look: AdsConsentBanner.module.css.
- * Two layouts (the caller's `layout`): "modal", a box over the page that waits for Accept or Reject, and
- * "bar", at the bottom, which can be left unanswered. The bar is always used on the page the banner links to and on
- * barPaths (so they can be read before choosing), when storage cannot be read (the box would come back on every page) and
- * when <dialog> does not work: nobody may be locked out. Ignoring either is never a choice.
+ * as props. Logic and storage rules: lib/consent.ts. Layout: AdsConsentBanner.module.css.
  * Use it through <AdsConsent> in components/CookieConsent.tsx (lazy, and not built at all while the
  * Ads id is empty); <CookieSettingsButton> from the same file reopens it.
  */
 export interface AdsConsentText {
-  /** Short heading, also the accessible name of the banner region. */
-  title: string;
-  /** A few plain sentences. */
+  /** Accessible name of the banner region. */
+  label: string;
+  /** One or two plain sentences. */
   body: string;
   privacyLabel: string;
   privacyHref: string;
@@ -52,159 +46,36 @@ export interface AdsConsentProps {
   conversionValue?: number;
   currency?: string;
   text: AdsConsentText;
-  layout: "modal" | "bar";
-  /** Pages that always get the bar, besides the one the banner links to (text people may need before choosing). */
-  barPaths?: string[];
-  /** The site's own classes, so the banner looks like the rest of the site. The same size; only the colours differ, and Reject must not look disabled. */
-  acceptClassName?: string;
-  rejectClassName?: string;
+  /** The site's own classes, so the banner looks like the rest of the site. Both buttons get the same one. */
+  buttonClassName?: string;
   linkClassName?: string;
 }
 
-const samePath = (a: string, b: string) => a.replace(/\/+$/, "") === b.replace(/\/+$/, "");
-
-function canShowModal(): boolean {
-  return typeof HTMLDialogElement !== "undefined" && typeof HTMLDialogElement.prototype.showModal === "function";
-}
-
-/** Stops page scrolling without a sideways jump where the scrollbar takes up room. Returns the release. */
-function lockScroll(): () => void {
-  const root = document.documentElement;
-  const body = document.body;
-  const before = { overflow: root.style.overflow, gutter: root.style.scrollbarGutter, padding: body.style.paddingRight };
-  const bar = window.innerWidth - root.clientWidth;
-  if (bar > 0) {
-    if (CSS.supports("scrollbar-gutter", "stable")) root.style.scrollbarGutter = "stable";
-    else body.style.paddingRight = `${bar}px`;
-  }
-  root.style.overflow = "hidden";
-  return () => {
-    root.style.overflow = before.overflow;
-    root.style.scrollbarGutter = before.gutter;
-    body.style.paddingRight = before.padding;
-  };
-}
-
-/**
- * The "modal" layout: a native <dialog> in the top layer, so the page behind it is inert. Only unmounting closes it.
- * onDismiss is set when a choice already stands: then Escape (or Back on Android) may close it.
- */
-function ConsentModal({ titleId, bodyId, onDismiss, onFail, children }: { titleId: string; bodyId: string; onDismiss: (() => void) | null; onFail: () => void; children: ReactNode }) {
-  const ref = useRef<HTMLDialogElement | null>(null);
-  const dismiss = useRef(onDismiss);
-  const fail = useRef(onFail);
-  useLayoutEffect(() => {
-    dismiss.current = onDismiss;
-    fail.current = onFail;
-    ref.current?.setAttribute("closedby", onDismiss ? "closerequest" : "none");
-  });
-
-  useLayoutEffect(() => {
-    const d = ref.current;
-    if (!d) return;
-    const show = () => {
-      try {
-        if (!d.open) d.showModal();
-        // On the box itself, not on Accept: no answer is suggested, and a screen reader starts at the title.
-        d.focus({ preventScroll: true });
-      } catch {
-        fail.current();
-      }
-    };
-    const onCancel = (e: Event) => {
-      e.preventDefault();
-      dismiss.current?.();
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onCancel(e);
-    };
-    // Browsers without closedby let a second Escape through whatever the page says: open it again.
-    const onClose = () => {
-      if (d.isConnected) show();
-    };
-    const unlock = lockScroll();
-    d.addEventListener("cancel", onCancel);
-    d.addEventListener("close", onClose);
-    document.addEventListener("keydown", onKey, true);
-    show();
-    return () => {
-      d.removeEventListener("cancel", onCancel);
-      d.removeEventListener("close", onClose);
-      document.removeEventListener("keydown", onKey, true);
-      if (d.open) d.close();
-      unlock();
-    };
-  }, []);
-
-  return (
-    <dialog ref={ref} aria-labelledby={titleId} aria-describedby={bodyId} tabIndex={-1} className={`${css.banner} ${css.modal}`}>
-      {children}
-    </dialog>
-  );
-}
-
-export function AdsConsentBanner({ adsId, conversionLabel, conversionValue, currency, text, layout, barPaths = [], acceptClassName = "", rejectClassName = "", linkClassName = "" }: AdsConsentProps) {
+export function AdsConsentBanner({ adsId, conversionLabel, conversionValue, currency, text, buttonClassName = "", linkClassName = "" }: AdsConsentProps) {
   const [open, setOpen] = useState(false);
   const [current, setCurrent] = useState<Choice | null>(null);
   const [reopened, setReopened] = useState(false);
-  const [modalFailed, setModalFailed] = useState(false);
-  const pathname = usePathname();
   const accepted = useRef(false);
-  /** A choice was made in this page, saved or not: do not ask again in it. */
-  const answered = useRef(false);
   const opener = useRef<HTMLElement | null>(null);
   const region = useRef<HTMLElement | null>(null);
-  const titleId = useId();
-  const bodyId = useId();
 
-  const onPolicyPage = [text.privacyHref, ...barPaths].some((p) => samePath(pathname, p));
-  const modal = open && layout === "modal" && !modalFailed && !onPolicyPage && canReadStorage() && canShowModal();
-  /** Reopened by someone whose earlier choice stands: it may be closed without an answer. */
-  const dismissable = reopened && current !== null;
-
-  // Follow the stored choice: Accept loads the tag; anything else stops it, deletes what an Accept left and, with no
-  // choice at all, asks. After an event (not on load) a choice made for other words in another tab means this tab is out
-  // of date: it stops, but does not ask with its old words, and leaves alone what an Accept there has stored.
-  const follow = useCallback((onLoad: boolean) => {
+  // First load: a stored Accept loads the tag; anything else shows the banner (or stays quiet after a Reject).
+  useEffect(() => {
+    try {
+      window.localStorage.removeItem("ads-click"); // kept by the version of 23 December 2026, no longer used
+    } catch {
+      // storage blocked: nothing kept
+    }
     const c = readChoice();
-    const other = onLoad ? null : otherVersionChoice();
     setCurrent(c);
     if (c === "granted") {
       accepted.current = true;
       grant(adsId, landingUrl());
     } else {
-      accepted.current = false;
-      deny(other !== "granted");
+      clearAdStorage();
+      if (c === null) setOpen(true);
     }
-    if (c !== null) setOpen(false);
-    else if (!answered.current && !other) setOpen(true);
   }, [adsId]);
-
-  // On first load, after a choice in another tab of this site (withdrawal stops the tag at once), and when Back
-  // restores this page from memory, which got no storage events while it was away.
-  useEffect(() => {
-    follow(true);
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === CONSENT_STORAGE_KEY || e.key === null) follow(false);
-    };
-    const onPageShow = (e: PageTransitionEvent) => {
-      if (e.persisted) follow(false);
-    };
-    window.addEventListener("storage", onStorage);
-    window.addEventListener("pageshow", onPageShow);
-    return () => {
-      window.removeEventListener("storage", onStorage);
-      window.removeEventListener("pageshow", onPageShow);
-    };
-  }, [follow]);
-
-  // Once closed, focus goes back to the control that opened it (not before: the page is inert under the box).
-  useEffect(() => {
-    if (open) return;
-    const back = opener.current;
-    opener.current = null;
-    if (back?.isConnected) back.focus();
-  }, [open]);
 
   // "Cookie settings" reopens the banner (also a click made before this chunk loaded) and moves focus to it.
   useEffect(
@@ -218,6 +89,26 @@ export function AdsConsentBanner({ adsId, conversionLabel, conversionValue, curr
       }),
     [],
   );
+
+  // A choice made in another tab of this site applies here too (withdrawal stops the tag at once).
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== CONSENT_STORAGE_KEY && e.key !== null) return;
+      const c = readChoice();
+      setCurrent(c);
+      if (c === "granted") {
+        accepted.current = true;
+        grant(adsId, landingUrl());
+        setOpen(false);
+      } else {
+        accepted.current = false;
+        deny();
+        if (c === "denied") setOpen(false);
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [adsId]);
 
   // Conversion: a click on any wa.me link while accepted. Bubble phase on document, so it runs after
   // capture-phase rewrites of the link (components/AdSource.tsx) and reads the tag actually sent.
@@ -249,24 +140,11 @@ export function AdsConsentBanner({ adsId, conversionLabel, conversionValue, curr
     };
   }, [adsId, conversionLabel, conversionValue, currency]);
 
-  // Reopened after a choice, then left alone: moving to another page closes it and the choice stands. The policy page
-  // is the exception, so it can be read with the bar there. Someone undecided is asked again on the next page.
-  const leaveOpen = useRef(true);
-  useLayoutEffect(() => {
-    leaveOpen.current = !dismissable || onPolicyPage;
-  });
-  useLayoutEffect(() => {
-    if (leaveOpen.current) return;
-    opener.current = null;
-    setOpen(false);
-    setReopened(false);
-  }, [pathname]);
-
-  // While the bar is open, keep focused elements clear of the banner (WCAG 2.4.11): scroll-padding-bottom makes the page
+  // While open, keep focused elements clear of the banner (WCAG 2.4.11): scroll-padding-bottom makes the page
   // scroll a focused element above it, and the same space added under the page lets the last links get there.
   // Nothing above moves (the space is only added at the end), so there is no layout shift.
   useEffect(() => {
-    if (!open || modal) return;
+    if (!open) return;
     const el = region.current;
     const root = document.documentElement;
     const body = document.body;
@@ -287,16 +165,18 @@ export function AdsConsentBanner({ adsId, conversionLabel, conversionValue, curr
       root.style.scrollPaddingBottom = "";
       body.style.paddingBottom = "";
     };
-  }, [open, modal]);
+  }, [open]);
 
   const close = useCallback(() => {
     setOpen(false);
     setReopened(false);
+    const back = opener.current;
+    opener.current = null;
+    if (back?.isConnected) back.focus();
   }, []);
 
   const choose = useCallback(
     (c: Choice) => {
-      answered.current = true;
       const saved = writeChoice(c);
       if (c === "granted" && saved) {
         accepted.current = true;
@@ -312,23 +192,20 @@ export function AdsConsentBanner({ adsId, conversionLabel, conversionValue, curr
     [adsId, close],
   );
 
-  // Escape closes the banner only when an earlier choice stands; without one it does nothing.
+  // Escape closes the banner only when it was reopened (the earlier choice stands); a first visit must choose.
   useEffect(() => {
-    if (!open || modal || !dismissable) return;
+    if (!open || !reopened) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") close();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open, modal, dismissable, close]);
+  }, [open, reopened, close]);
 
   if (!open) return null;
-  const content = (
-    <>
-      <p id={titleId} className={css.title}>
-        {text.title}
-      </p>
-      <p id={bodyId} className={css.body}>
+  return (
+    <section ref={region} role="region" aria-label={text.label} tabIndex={-1} className={css.banner}>
+      <p className={css.body}>
         {text.body}{" "}
         <Link href={text.privacyHref} className={linkClassName}>
           {text.privacyLabel}
@@ -336,25 +213,13 @@ export function AdsConsentBanner({ adsId, conversionLabel, conversionValue, curr
       </p>
       {reopened && current && <p className={css.now}>{current === "granted" ? text.nowAccepted : text.nowRejected}</p>}
       <div className={css.actions}>
-        <button type="button" className={`${acceptClassName} ${css.choice}`} onClick={() => choose("granted")}>
+        <button type="button" className={`${buttonClassName} ${css.choice}`} onClick={() => choose("granted")}>
           {text.accept}
         </button>
-        <button type="button" className={`${rejectClassName} ${css.choice}`} onClick={() => choose("denied")}>
+        <button type="button" className={`${buttonClassName} ${css.choice}`} onClick={() => choose("denied")}>
           {text.reject}
         </button>
       </div>
-    </>
-  );
-  if (modal) {
-    return (
-      <ConsentModal titleId={titleId} bodyId={bodyId} onDismiss={dismissable ? close : null} onFail={() => setModalFailed(true)}>
-        {content}
-      </ConsentModal>
-    );
-  }
-  return (
-    <section ref={region} role="region" aria-labelledby={titleId} tabIndex={-1} className={`${css.banner} ${css.bar}`}>
-      {content}
     </section>
   );
 }

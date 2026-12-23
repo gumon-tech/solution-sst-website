@@ -10,19 +10,16 @@
 // - Accept means measurement only: ad_storage and ad_user_data are granted;
 //   ad_personalization (remarketing) and analytics_storage stay denied.
 // - deny() sets everything back to denied, stops conversion events and deletes
-//   the Google Ads cookies (and _gcl_ storage) on this domain and its parents,
-//   and the kept ad click reference (lib/clickstore.ts) where that is built.
+//   the Google Ads cookies (and _gcl_ storage) on this domain and its parents.
 // - Every access to localStorage is wrapped: if storage fails, there is no
 //   stored choice, and a choice that cannot be saved loads nothing.
-
-import { forgetClick } from "@/lib/clickstore";
 
 export type Choice = "granted" | "denied";
 
 /**
  * Per-origin, so the same key is safe on every shop's own domain. Bump the version to ask everyone again.
  * With the ad click reference on (lib/clickref.ts), the key carries the consent text version instead
- * (NEXT_PUBLIC_CONSENT_VERSION, from scripts/lib/consent-version.mjs), so an Accept counts only for the words it was given to.
+ * (NEXT_PUBLIC_CONSENT_VERSION, from content/_shared.md), so an Accept counts only for the words it was given to.
  */
 export const CONSENT_STORAGE_KEY = process.env.NEXT_PUBLIC_CONSENT_VERSION ? `ads-consent:${process.env.NEXT_PUBLIC_CONSENT_VERSION}` : "ads-consent:v1";
 /** How long a choice is remembered; after this the banner asks again. Keep the privacy notice in step. */
@@ -58,57 +55,17 @@ declare global {
 
 // ---- stored choice ------------------------------------------------------------
 
-function readStored(now: number, key: string = CONSENT_STORAGE_KEY): { choice: Choice; at: number } | null {
+export function readChoice(now: number = Date.now()): Choice | null {
   try {
-    const raw = window.localStorage.getItem(key);
+    const raw = window.localStorage.getItem(CONSENT_STORAGE_KEY);
     if (!raw) return null;
     const s = JSON.parse(raw) as { choice?: unknown; at?: unknown };
     if (s.choice !== "granted" && s.choice !== "denied") return null;
     if (typeof s.at !== "number" || !Number.isFinite(s.at)) return null;
     if (now - s.at > CONSENT_MAX_AGE_DAYS * DAY_MS || s.at - now > DAY_MS) return null;
-    return { choice: s.choice, at: s.at };
+    return s.choice;
   } catch {
     return null;
-  }
-}
-
-export function readChoice(now: number = Date.now()): Choice | null {
-  return readStored(now)?.choice ?? null;
-}
-
-/** When the stored choice was made (epoch ms), or null if there is none. */
-export function readChoiceTime(now: number = Date.now()): number | null {
-  return readStored(now)?.at ?? null;
-}
-
-/**
- * A choice stored under another version of the words (another tab runs an older or newer build): "granted" if any of
- * them is an Accept. It never counts as this version's choice; it only says that what an Accept left is not ours to delete.
- */
-export function otherVersionChoice(now: number = Date.now()): Choice | null {
-  let found: Choice | null = null;
-  try {
-    const store = window.localStorage;
-    for (let i = 0; i < store.length; i++) {
-      const k = store.key(i);
-      if (!k || !k.startsWith("ads-consent:") || k === CONSENT_STORAGE_KEY) continue;
-      const c = readStored(now, k)?.choice;
-      if (c === "granted") return c;
-      found = c ?? found;
-    }
-  } catch {
-    // storage blocked: none
-  }
-  return found;
-}
-
-/** false where this browser blocks localStorage: no choice can ever be read back, so nothing may insist on one. */
-export function canReadStorage(): boolean {
-  try {
-    window.localStorage.getItem(CONSENT_STORAGE_KEY);
-    return true;
-  } catch {
-    return false;
   }
 }
 
@@ -117,13 +74,7 @@ export function writeChoice(choice: Choice): boolean {
   try {
     window.localStorage.setItem(CONSENT_STORAGE_KEY, JSON.stringify({ choice, at: Date.now() }));
   } catch {
-    // A Reject that cannot be saved must not leave an earlier Accept standing. Removed only now, not before the
-    // write: other tabs would see a moment without a choice and delete the kept ad click on a repeated Accept.
-    try {
-      window.localStorage.removeItem(CONSENT_STORAGE_KEY);
-    } catch {
-      // storage blocked: nothing stored
-    }
+    return false;
   }
   if (process.env.NEXT_PUBLIC_CLICK_REF_ENDPOINT) choiceWritten();
   return readChoice() === choice;
@@ -199,11 +150,11 @@ export function grant(adsId: string, landingUrl?: string): void {
   document.head.appendChild(s);
 }
 
-/** Reject or withdraw: consent back to denied (if the tag ever started here), no more events, delete the Ads cookies (unless clear is false). */
-export function deny(clear: boolean = true): void {
+/** Reject or withdraw: consent back to denied (if the tag ever started here), no more events, delete the Ads cookies. */
+export function deny(): void {
   granted = false;
   if (started) gtag("consent", "update", DENIED);
-  if (clear) clearAdStorage();
+  clearAdStorage();
 }
 
 function hasClickId(url: string): boolean {
@@ -225,9 +176,8 @@ export function sendConversion(sendTo: string, params: Record<string, string | n
   }
 }
 
-/** Deletes _gcl_* and _gac_* cookies on this host and every parent domain, _gcl_* keys in web storage, and the kept ad click. */
+/** Deletes _gcl_* and _gac_* cookies on this host and every parent domain, and _gcl_* keys in web storage. */
 export function clearAdStorage(): void {
-  if (process.env.NEXT_PUBLIC_CLICK_REF_ENDPOINT) forgetClick();
   try {
     const names = document.cookie
       .split(";")

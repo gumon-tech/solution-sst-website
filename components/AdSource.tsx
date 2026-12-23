@@ -2,7 +2,6 @@
 
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
-import { hasStoredClick } from "@/lib/clickstore";
 import { landingUrl } from "@/lib/landing";
 import { TAG, TAG_AT_END } from "@/lib/whatsapp";
 
@@ -18,8 +17,7 @@ import { TAG, TAG_AT_END } from "@/lib/whatsapp";
  *
  * Ad click reference (lib/site.ts googleAds.clickEndpoint set; every branch on NEXT_PUBLIC_CLICK_REF_ENDPOINT
  * below is dropped from the build while it is ""): gbraid and wbraid also count as an ad visit, each button's
- * own tag is kept in data-wa-tag, and lib/clickref.ts adds the code after Accept. It is loaded on an ad visit, and
- * on any other visit while this browser keeps an earlier ad click (lib/clickstore.ts, stored only after Accept).
+ * own tag is kept in data-wa-tag, and lib/clickref.ts (loaded on an ad visit) adds the code after Accept.
  */
 let fromAd: boolean | null = null;
 
@@ -84,11 +82,10 @@ export function AdSource() {
 
   // Every page the visit reaches: rewrite the buttons on it.
   useEffect(() => {
-    const adVisit = visitFromAd();
-    if (adVisit) retagAll();
-    if (process.env.NEXT_PUBLIC_CLICK_REF_ENDPOINT) {
-      if (adVisit || hasStoredClick()) {
-        // After the [web-AD] rewrite above, so the code is added to it. On other visits clickref does all the rewriting.
+    if (visitFromAd()) {
+      retagAll();
+      if (process.env.NEXT_PUBLIC_CLICK_REF_ENDPOINT) {
+        // After the [web-AD] rewrite above, so the code is added to it (and only on an ad visit).
         import("@/lib/clickref")
           .then((m) =>
             m.startClickRef({
@@ -96,8 +93,6 @@ export function AdSource() {
               site: process.env.NEXT_PUBLIC_CLICK_REF_SITE ?? "",
               cv: process.env.NEXT_PUBLIC_CONSENT_VERSION ?? "",
               adTag: TAG.ad,
-              keepDays: Number(process.env.NEXT_PUBLIC_CLICK_KEEP_DAYS),
-              adVisit,
             }),
           )
           .catch(() => {});

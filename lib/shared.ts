@@ -1,5 +1,5 @@
 // Pulls the header, footer, sticky bar and closing band copy out of content/_shared.md.
-import { fill, loadDoc, section, type Block } from "@/lib/content";
+import { loadDoc, section, type Block } from "@/lib/content";
 import { SITE } from "@/lib/site";
 
 function after(block: Block, prefix: string): string {
@@ -18,8 +18,8 @@ function cookieCopy(cookie: Block) {
   const [privacyLabel, privacyHref] = after(cookie, "Privacy link:").split(" -> ").map((x) => x.trim());
   return {
     banner: {
-      title: after(cookie, "Title:"),
-      body: fill(after(cookie, "Text:")),
+      label: after(cookie, "Region label:"),
+      body: after(cookie, "Text:"),
       privacyLabel,
       privacyHref,
       accept: after(cookie, "Accept button:"),

@@ -1,0 +1,631 @@
+#!/usr/bin/env python3
+"""no-room-in-runtime: no Claude Code "room" may be named in a running product.
+
+A product's text, config and waiting states must not name
+or depend on a development chat room, because the flow stops when it is closed.
+
+  python3 bin/no-room-in-runtime [--root DIR]
+  python3 bin/no-room-in-runtime --write-baseline   # first time, or to shrink
+  python3 bin/no-room-in-runtime --self-test
+  --only DIR (repeatable) scans just those folders: use it in CI when a repo
+  also holds records or operator tools that never run in the product.
+
+Exit 0 clean, 1 findings (or stale baseline), 2 usage or internal error.
+A line containing "room-ok: <reason>" is skipped (the reason is mandatory).
+Self-contained on purpose: repos vendor a copy of this one file.
+"""
+import argparse
+import ast
+import hashlib
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import tokenize
+from pathlib import Path
+
+# Room codes. Update here when a room is added.
+ROOM_CODES = """
+KWS KLORE KMKT KCON KVID KLAW KACAD KSUN KPEL KTDT KTDV KEDU KIMP KMEDIA KBT
+KOFC KGUIDE KPAY KTRL KTGM KPRT KPQA KPIN KBOT KAOF KSALES KGIO KSOM KRIG KPLAY
+KWATCH KSSW KWHL KFIN KORI BBQA KSYS KQA KWEB KDESK
+TWS TPGN TBIZ TSUN TMAN TPIN TSOM TFDK TTRE TGEN TLORE TMAC TKIT TAFB TENT TUIA
+TACL TCLI TSAD TACA TWDG TMKT TRICE TBOT TWHL TCON TPLAT TSST TBIL TRIG TKXW
+TSALES TMOB TGUM TMEET TPWEB TONB
+UWS UBT PWS PWEB
+""".split()
+
+# Left OUT of the bare-word list because they are also ordinary words,
+# abbreviations or product names; they are reported only next to a word for
+# room ("ห้อง QA", "the PIN room"):
+#   KADS  also the name of the ads system
+#   PIN SHOP OFFICE DESK PLAY SUN LAW ASK RICE SIG  ordinary words / labels
+#   QA EDU VID MKT IMP LORE SOM ACAD VTC PEL WS  common abbreviations or names
+#   PQA PGN PBA PRIN TRL JPL  closed mac rooms, short and collision-prone
+NEEDS_ROOM_WORD = """
+KADS PIN SHOP OFFICE DESK PLAY SUN LAW ASK RICE SIG QA EDU VID MKT IMP LORE SOM
+ACAD VTC PEL WS PQA PGN PBA PRIN TRL JPL
+""".split()
+
+BASELINE = ".no-room-baseline.json"
+MAX_BYTES = 5 * 1024 * 1024
+SELF_NAME = "no-room-in-runtime"
+PROVENANCE_KEYS = {"_sources", "_source", "_doc", "_docs", "_comment",
+                   "_comments", "_note", "_notes", "_provenance", "$comment", "_about",
+                   # record-keeping fields: who wrote or approved a value
+                   "source", "source_ref", "sourcePath", "approvedBy", "addedBy",
+                   "capturedBy"}
+SKIP_DIRS = {".git", "node_modules", "vendor", "vendored", "third_party",
+             "test", "tests", "__tests__", "__mocks__", "testdata", "fixtures",
+             "fixture", "__fixtures__", "__snapshots__", "docs", "doc",
+             "dist", "build", "out", "coverage", "generated", "__generated__",
+             "__pycache__", ".next", ".venv", "venv", ".claude", "e2e", "test-support"}
+SKIP_NAMES = {BASELINE, SELF_NAME, "package-lock.json", "yarn.lock",
+              "pnpm-lock.yaml", "poetry.lock", "uv.lock", "Cargo.lock",
+              "composer.lock", "Gemfile.lock", "go.sum", "conftest.py",
+              "CODEOWNERS"}
+SKIP_NAME_RE = re.compile(
+    r"(^test_.*\.py$|_test\.(py|go)$|\.(test|spec)\.[a-z]+$|\.min\.[a-z]+$"
+    r"|provenance[^/]*\.json$|\.(md|mdx|rst|lock|map|snap|svg)$|\.d\.ts$|\.generated\.|_pb2\.py$)", re.I)
+
+C_LIKE = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".go", ".java", ".kt",
+          ".swift", ".dart", ".rs", ".php", ".css", ".scss", ".vue", ".svelte",
+          ".astro", ".prisma", ".gs"}
+HASH_LIKE = {".sh", ".bash", ".zsh", ".ps1", ".toml", ".ini", ".cfg", ".conf",
+             ".env", ".properties", ".tf", ".rb", ".service", ".timer",
+             ".example", ".sample", ".template", ".tmpl"}
+YAML_LIKE = {".yml", ".yaml"}
+JSON_LIKE = {".json", ".jsonc", ".json5", ".jsonl", ".webmanifest"}
+HTML_LIKE = {".html", ".htm", ".xml", ".j2", ".jinja", ".jinja2", ".liquid",
+             ".hbs", ".mjml"}
+PLAIN = {".txt", ".csv", ".tsv", ".po", ".strings", ".sql"}
+HASH_NAMES = re.compile(r"^(Dockerfile|Makefile|Caddyfile|Procfile|crontab|\.env)([.\-].*)?$")
+
+
+def _words(codes):
+    return "|".join(sorted(codes, key=len, reverse=True))
+
+
+_B = r"(?<![A-Za-z0-9_])"
+_E = r"(?![A-Za-z0-9_])"
+_ALL = _words(ROOM_CODES + NEEDS_ROOM_WORD)
+PATTERNS = [
+    ("code", re.compile(_B + "(?:" + _words(ROOM_CODES) + ")" + _E)),
+    # any code, including the ambiguous ones, next to a word for room
+    ("room+code", re.compile(r"ห้อง(?:แชท|แชต)?\s*(?:" + _ALL + ")" + _E)),
+    ("code+room", re.compile(_B + "(?:" + _ALL + r")[\s\-]+(?i:room)s?" + _E)),
+    # nicknames of rooms
+    ("thai-room", re.compile(
+        r"ห้อง(?:แชท|แชต)?\s*(?:บิล(?!เลียด)|บอท|เว็บ|โฆษณา|การตลาด|ออฟฟิศกลาง|"
+        r"พัฒนา|โค้ด|กฎหมาย|(?i:claude|lead|dev)" + _E + ")")),
+    # "waiting for a room"; physical rooms are excluded
+    ("wait-room", re.compile(
+        r"รอ(?:ให้)?ห้อง(?!ว่าง|น้ำ|สอบ|พัก|เรียน|ตรวจ(?:โรค)|ทรีต|นวด|ประชุม|ครัว|นอน|"
+        r"ฉุกเฉิน|ผ่าตัด|คลอด|แต่งตัว|ลอง|อาหาร|เก็บ|แล็บ|ปฏิบัติ)")),
+    ("english-room", re.compile(
+        r"(?i)\b(?:claude(?:\s+code)?\s+(?:room|chat|session)s?|"
+        r"(?:the|a)\s+(?:bot|billing|bill|website|web|ads|marketing|workspace|lead|dev|"
+        r"legal|content|platform|import|finance)"
+        r"\s+room)\b")),
+]
+_WORD = re.compile(_B + r"[A-Z]{2,8}" + _E)  # cheap candidate for a bare code
+_CODES = frozenset(ROOM_CODES)
+# nothing can match in text without one of these; keeps big repos fast
+_HINT = {"code+room": re.compile(r"(?i:room)"), "room+code": re.compile("ห้อง"),
+         "thai-room": re.compile("ห้อง"), "wait-room": re.compile("ห้อง"),
+         "english-room": re.compile(r"(?i:room|claude)")}
+
+
+def first_match(text):
+    """(kind, match) of the first pattern that hits, or None."""
+    for kind, pattern in PATTERNS:
+        if kind == "code":
+            for word in _WORD.finditer(text):
+                if word.group() in _CODES:
+                    return kind, word
+            continue
+        if _HINT[kind].search(text):
+            m = pattern.search(text)
+            if m:
+                return kind, m
+    return None
+
+
+ROOM_OK = re.compile(r"room-ok:[ \t]*(?!(?:\*/|-->)[ \t]*$)[^\s]")
+
+
+class Usage(Exception):
+    pass
+
+
+# ---- extraction: each function returns text with non-findable parts blanked,
+# keeping line numbers ----------------------------------------------------
+
+def _blank(chars, start, end):
+    for i in range(start, min(end, len(chars))):
+        if chars[i] != "\n":
+            chars[i] = " "
+
+
+def strip_c_like(text):
+    """Blank // and /* */ comments; strings, templates and JSX text remain."""
+    chars = list(text)
+    i, n = 0, len(text)
+    stack = []  # brace depth of each open ${ } inside a template
+    in_tpl = False
+    last = "\n"  # last significant code character
+    while i < n:
+        c = text[i]
+        two = text[i:i + 2]
+        if in_tpl:
+            if c == "\\":
+                i += 2
+                continue
+            if c == "`":
+                in_tpl, last = False, "`"
+            elif two == "${":
+                stack.append(0)
+                in_tpl, last = False, "{"
+                i += 1
+            i += 1
+            continue
+        if two == "//" and (i == 0 or text[i - 1] not in ":\\"):
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            _blank(chars, i, j)
+            i = j
+            continue
+        if two == "/*" and (i == 0 or text[i - 1] in " \t\n{}();,=:[>"):
+            j = text.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            _blank(chars, i, j)
+            i = j
+            continue
+        if c in "'\"" or (c == "/" and last in "(,=:[!&|?;{\n"):
+            j = i + 1
+            while j < n and text[j] not in (c, "\n"):
+                j += 2 if text[j] == "\\" else 1
+            if j < n and text[j] == c:
+                i, last = j + 1, c
+                continue
+        elif c == "`":
+            in_tpl = True
+        elif stack and c == "{":
+            stack[-1] += 1
+        elif stack and c == "}":
+            if stack[-1] == 0:
+                stack.pop()
+                in_tpl = True
+            else:
+                stack[-1] -= 1
+        if not c.isspace():
+            last = c
+        i += 1
+    return "".join(chars)
+
+
+def strip_hash(text):
+    """Blank # comments that are outside quotes."""
+    out = []
+    for line in text.split("\n"):
+        quote, i = None, 0
+        while i < len(line):
+            c = line[i]
+            if quote:
+                if c == "\\" and quote == '"':
+                    i += 1
+                elif c == quote:
+                    quote = None
+            elif c in "'\"" and (i == 0 or line[i - 1] in " \t=:([{,$"):
+                quote = c
+            elif c == "#" and (i == 0 or line[i - 1] in " \t;"):
+                line = line[:i]
+                break
+            i += 1
+        out.append(line)
+    return "\n".join(out)
+
+
+def strip_yaml(text):
+    out, skip_indent = [], None
+    # Helm comments, and // lines of scripts embedded in block scalars
+    text = re.sub(r"\{\{-?\s*/\*[\s\S]*?\*/\s*-?\}\}",
+                  lambda m: re.sub(r"[^\n]", " ", m.group()), text)
+    text = re.sub(r"(?m)^[ \t]*//.*$", "", text)
+    for line in strip_hash(text).split("\n"):
+        body = line.lstrip(" ")
+        indent = len(line) - len(body)
+        if skip_indent is not None:
+            if not body or indent > skip_indent or (indent == skip_indent and body.startswith("-")):
+                out.append("")
+                continue
+            skip_indent = None
+        m = re.match(r"(-\s+)?[\"']?([$\w]+)[\"']?\s*:", body)
+        if m and m.group(2) in PROVENANCE_KEYS:
+            skip_indent = indent + len(m.group(1) or "")
+            out.append("")
+            continue
+        out.append(line)
+    return "\n".join(out)
+
+
+JSON_TOKEN = re.compile(
+    r'"(?:\\.|[^"\\\n])*"|//[^\n]*|/\*.*?\*/|[{}\[\],:]|[^\s"{}\[\],:/]+|/', re.S)
+
+
+def strip_json(text):
+    """Blank comments and the whole value of every provenance key."""
+    chars = list(text)
+    tokens = list(JSON_TOKEN.finditer(text))
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i].group()
+        if tok.startswith(("//", "/*")):
+            _blank(chars, *tokens[i].span())
+        elif (tok.startswith('"') and tok[1:-1] in PROVENANCE_KEYS
+              and i + 1 < len(tokens) and tokens[i + 1].group() == ":"):
+            j, depth = i + 2, 0
+            while j < len(tokens):
+                t = tokens[j].group()
+                depth += (t in ("{", "[")) - (t in ("}", "]"))
+                if depth <= 0:
+                    break
+                j += 1
+            end = tokens[min(j, len(tokens) - 1)].end()
+            _blank(chars, tokens[i].start(), end)
+            i = j
+        i += 1
+    return "".join(chars)
+
+
+def strip_python(text):
+    """Keep only string literals, minus docstrings and provenance values."""
+    try:
+        tree = ast.parse(text)
+        tokens = list(tokenize.generate_tokens(io.StringIO(text).readline))
+    except (SyntaxError, ValueError, tokenize.TokenError, RecursionError):
+        return strip_hash(text)  # newer or broken syntax: stay strict
+    skip = set()
+
+    def mark(node):
+        skip.update(range(node.lineno, node.end_lineno + 1))
+
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+                and isinstance(node.value.value, str)):
+            mark(node)
+        elif isinstance(node, ast.Dict):
+            for key, value in zip(node.keys, node.values):
+                if isinstance(key, ast.Constant) and key.value in PROVENANCE_KEYS:
+                    mark(key)
+                    mark(value)
+    kinds = {tokenize.STRING, getattr(tokenize, "FSTRING_MIDDLE", tokenize.STRING)}
+    lines = text.split("\n")
+    out = [[" "] * len(line) for line in lines]
+    for tok in tokens:
+        if tok.type not in kinds:
+            continue
+        (r1, c1), (r2, c2) = tok.start, tok.end
+        for row in range(r1, min(r2, len(lines)) + 1):
+            if row in skip:
+                continue
+            a = c1 if row == r1 else 0
+            b = c2 if row == r2 else len(lines[row - 1])
+            out[row - 1][a:b] = lines[row - 1][a:b]
+    return "\n".join("".join(line) for line in out)
+
+
+def strip_html(text):
+    return re.sub(r"<!--.*?-->|\{#.*?#\}",
+                  lambda m: re.sub(r"[^\n]", " ", m.group()), text, flags=re.S)
+
+
+def strip_line_comments(text):
+    """Whole-line # or -- comments in .txt, .csv and .sql files."""
+    return re.sub(r"(?m)^[ \t]*(?:#|--).*$", "", text)
+
+
+def extractor(rel, text):
+    name = rel.rsplit("/", 1)[-1]
+    ext = os.path.splitext(name)[1].lower()
+    if ext == ".py":
+        return strip_python
+    if ext in (".vue", ".svelte", ".astro"):
+        return lambda t: strip_html(strip_c_like(t))
+    if ext in C_LIKE:
+        return strip_c_like
+    if ext in JSON_LIKE:
+        return strip_json
+    if ext in YAML_LIKE:
+        return strip_yaml
+    if ext in HTML_LIKE:
+        return strip_html
+    if ext in HASH_LIKE or HASH_NAMES.match(name):
+        return strip_hash
+    if ext in PLAIN:
+        return strip_line_comments
+    if not ext and text.startswith("#!"):
+        first = text.split("\n", 1)[0]
+        if "python" in first:
+            return strip_python
+        return strip_c_like if "node" in first else strip_hash
+    return None
+
+
+# ---- scanning ------------------------------------------------------------
+
+def list_files(root):
+    if (root / ".git").exists():
+        proc = subprocess.run(["git", "-C", str(root), "ls-files", "-z"],
+                              capture_output=True)
+        if proc.returncode != 0:
+            raise Usage("git ls-files failed in %s" % root)
+        return sorted(p for p in proc.stdout.decode("utf-8", "surrogateescape").split("\0") if p)
+    found = []
+    for base, dirs, files in os.walk(str(root)):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+        found += [(Path(base) / f).relative_to(root).as_posix() for f in files]
+    return sorted(found)
+
+
+def skipped_path(rel):
+    parts = rel.split("/")
+    name = parts[-1]
+    return (any(p in SKIP_DIRS for p in parts[:-1]) or name in SKIP_NAMES
+            or bool(SKIP_NAME_RE.search(name)))
+
+
+def snippet(line, start, end):
+    """A short, redacted piece of the line around the match (never a whole value)."""
+    piece = line[max(0, start - 40):end + 40]
+    piece = re.sub(r"[A-Za-z0-9+/=_\-.]{24,}", "<redacted>", piece)
+    piece = re.sub(r"(://)[^/\s@\"']+@", r"\1<redacted>@", piece)
+    return " ".join(piece.split())
+
+
+def line_hash(line):
+    return hashlib.sha256(" ".join(line.split()).encode("utf-8")).hexdigest()[:16]
+
+
+def scan(root, only=()):
+    """Return (number of files scanned, list of findings)."""
+    scanned, findings, large = 0, [], []
+    for rel in list_files(root):
+        if only and not any(rel == o or rel.startswith(o + "/") for o in only):
+            continue
+        if skipped_path(rel):
+            continue
+        path = root / rel
+        if path.is_symlink() or not path.is_file():
+            continue
+        if path.stat().st_size > MAX_BYTES:
+            if os.path.splitext(rel)[1].lower() in C_LIKE | YAML_LIKE | JSON_LIKE | PLAIN | {".py"}:
+                large.append(rel)
+            continue
+        raw = path.read_bytes()
+        if b"\0" in raw:
+            continue
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            continue
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+        if re.search(r"@generated|DO NOT EDIT|auto-?generated", text[:400], re.I):
+            continue
+        strip = extractor(rel, text)
+        if strip is None:
+            continue
+        scanned += 1
+        if not first_match(text):
+            continue
+        original = text.split("\n")
+        for number, masked in enumerate(strip(text).split("\n"), 1):
+            line = original[number - 1]
+            if ROOM_OK.search(line):
+                continue
+            hit = first_match(masked)  # one finding per line
+            if hit:
+                kind, m = hit
+                findings.append({"file": rel, "line": number, "match": m.group(),
+                                 "kind": kind, "hash": line_hash(line),
+                                 "show": snippet(line, m.start(), m.end())})
+    return scanned, findings, large
+
+
+# ---- baseline ------------------------------------------------------------
+
+def counts(findings):
+    result = {}
+    for f in findings:
+        key = (f["file"], f["hash"])
+        result[key] = result.get(key, 0) + 1
+    return result
+
+
+def read_baseline(path):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return {(e["file"], e["hash"]): int(e["count"]) for e in data["entries"]}
+    except (ValueError, KeyError, TypeError) as error:
+        raise Usage("cannot read %s: %s" % (path.name, error))
+
+
+def write_baseline(path, current):
+    entries = [{"file": f, "hash": h, "count": c} for (f, h), c in sorted(current.items())]
+    with path.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(json.dumps({"version": 1, "entries": entries}, indent=1,
+                                ensure_ascii=False) + "\n")
+
+
+def run(root, write=False, out=None, only=()):
+    out = out or sys.stdout
+    if not root.is_dir():
+        raise Usage("not a folder: %s" % root)
+    scanned, findings, large = scan(root, only)
+    print("no-room-in-runtime: %d files scanned in %s" % (scanned, root), file=out)
+    if large:  # said out loud: big translation files are not checked
+        print("not scanned (over 5 MB): %d file(s): %s%s"
+              % (len(large), ", ".join(large[:5]), " ..." if len(large) > 5 else ""), file=out)
+    if scanned == 0:
+        raise Usage("0 files scanned: wrong --root?")
+    path = root / BASELINE
+    current = counts(findings)
+    exists = path.exists()
+    base = read_baseline(path) if exists else {}
+    added = {k for k, c in current.items() if c > base.get(k, 0)}
+    stale = {k: c - current.get(k, 0) for k, c in base.items() if c > current.get(k, 0)}
+    if write:
+        if exists and added:
+            print("refused: the baseline only goes down; %d new finding(s) would be added. "
+                  "Fix them or mark the line room-ok: <reason>." % len(added), file=out)
+        else:
+            write_baseline(path, current)
+            print("baseline written: %d finding(s)" % len(findings), file=out)
+            return 0
+    for f in findings:
+        if (f["file"], f["hash"]) in added:
+            print("%s:%d: [%s] %s | %s" % (f["file"], f["line"], f["match"], f["kind"], f["show"]),
+                  file=out)
+    for (name, digest), count in sorted(stale.items()):
+        print("stale baseline entry: %s %s (%d)" % (name, digest, count), file=out)
+    if stale:
+        print("The baseline must shrink: run --write-baseline and commit it.", file=out)
+    new = sum(current[k] - base.get(k, 0) for k in added)
+    print("findings: %d total, %d in baseline, %d new, %d stale baseline"
+          % (len(findings), len(findings) - new, new, sum(stale.values())), file=out)
+    if new:
+        print("A running product must not name or wait for a Claude Code room. Name a server "
+              "process or a human role, or add 'room-ok: <reason>' on the line.", file=out)
+    return 1 if (new or stale or write) else 0
+
+
+# ---- self test -----------------------------------------------------------
+
+CAUGHT = [
+    ("a.py", 'MSG = "ห้อง KBOT รับแก้เอง"'),
+    ("b.py", 'MSG = "stop and ask TPIN"'),
+    ("c.py", 'x = f"sent to {who}; the KBOT room will fix"'),
+    ("d.py", 'S = """\nwaiting\nรอห้องบิลยืนยัน\n"""'),
+    ("e.ts", "const t = { ph: 'รอ KPIN ตรวจ' }"),
+    ("f.tsx", "export const A = () => <p>ให้ KWEB สร้างไฟล์ก่อน</p>"),
+    ("g.ts", "const u = `https://x.test/${a ? `ask TWS` : b}`"),
+    ("h.yml", "message: ห้อง KADS ยืนยันก่อน  # note"),
+    ("i.json", '{"_doc": "x", "status": "waiting_TBIL ask TBIL"}'),
+    ("j.sh", 'echo "ถาม TWS"'),
+    ("k.py", 'M = "รอห้อง"'),
+    ("l.ts", "const m = 'the billing room confirms'"),
+    ("m.py", 'M = "ห้อง QA ตรวจ"'),
+    ("p.ts", "const e = 'via the legal room'"),
+    ("n.tsx", "<p>https://a.test รอ TBOT</p>"),
+    ("o.py", 'M = "ask TBOT"  # room-ok:'),
+]
+NOT_CAUGHT = [
+    ("a.py", '"""ห้อง KBOT docstring."""\n# ask TPIN\ndef f():\n    """KWS"""\n'),
+    ("b.py", 'R = {"_sources": ["Q-KWS-1"],\n     "v": 1}'),
+    ("c.py", 'M = "KADS sync failed"\nN = "ตั้ง PIN ใหม่ QA passed"'),
+    ("d.py", 'M = "ห้องทรีตเมนต์ ห้องสอบ รอห้องว่าง"'),
+    ("e.ts", "// ask TPIN\n/* ห้อง KBOT */\nconst a = 1 /* KWS */\n<p>{/* TBOT */}</p>"),
+    ("f.yml", "# KWS\n_sources:\n  - TBOT note\n- _doc: KWS\nx: 1"),
+    ("g.json", '{"_sources": {"a": ["KWS", "TBOT"]}, "b": "ok"}'),
+    ("h.sh", "# ask TWS\nx=1  # KWS"),
+    ("i.py", 'M = "ask TBOT"  # room-ok: parser test string'),
+    ("j.py", 'KBOT_URL = "u"\nM = "TWSE KWSX"'),
+    ("tests/t.py", 'M = "KBOT"'),
+    ("docs/d.txt", "KBOT"),
+    ("README.md", "KBOT"),
+    ("x.test.ts", "const a = 'KBOT'"),
+    ("l.json", '{"k": {"en": "ok", "source": "KCON-reviewed", "approvedBy": "KWS"}}'),
+    ("m.yaml", "a: |\n  // TPIN note\n{{- /* KWS */ -}}\n"),
+    ("n.txt", "# KCON list\nok"),
+    ("e2e/a.mjs", "const a = 'KCON'"),
+]
+
+
+def self_test():
+    failures = []
+
+    def check(ok, label):
+        if not ok:
+            failures.append(label)
+
+    def put(root, rel, text):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text, encoding="utf-8")
+
+    for cases, want in ((CAUGHT, True), (NOT_CAUGHT, False)):
+        for rel, text in cases:
+            with tempfile.TemporaryDirectory() as tmp:
+                put(Path(tmp), rel, text)
+                found = scan(Path(tmp))[1]
+                check(bool(found) == want,
+                      "%s %s %r" % ("missed" if want else "false positive", rel, text))
+    with tempfile.TemporaryDirectory() as tmp:
+        root, sink = Path(tmp), io.StringIO()
+        put(root, "a.py", 'A = "ask TPIN"\n')
+        check(run(root, out=sink) == 1, "no baseline must fail")
+        check(run(root, write=True, out=sink) == 0, "first baseline")
+        check(run(root, out=sink) == 0, "baselined is clean")
+        put(root, "a.py", '\n\nA  =  "ask TPIN"\n')
+        check(run(root, out=sink) == 0, "moved line stays baselined")
+        put(root, "a.py", 'A = "ask TPIN"\nB = "ask KWS"\n')
+        check(run(root, out=sink) == 1, "new finding must fail")
+        before = (root / BASELINE).read_bytes()
+        check(run(root, write=True, out=sink) == 1, "baseline must refuse to grow")
+        check((root / BASELINE).read_bytes() == before, "refused baseline unchanged")
+        put(root, "a.py", 'A = "ask TPIN"\nB = "ask TPIN"\n')
+        check(run(root, out=sink) == 1, "new line beside baselined")
+        put(root, "a.py", 'A = "ok"\n')
+        check(run(root, out=sink) == 1, "stale entry must fail")
+        check(run(root, write=True, out=sink) == 0, "shrink")
+        check(run(root, out=sink) == 0, "clean after shrink")
+        put(root, "product/b.py", 'B = "ask KWS"\n')
+        check(run(root, out=sink, only=("product",)) == 1, "--only must scan its folder")
+        put(root, "product/b.py", 'B = "ok"\n')
+        put(root, "records/c.py", 'C = "ask KWS"\n')
+        check(run(root, out=sink, only=("product",)) == 0, "--only must leave out the rest")
+        put(root, "product/big.py", 'B = "ask KWS"\n' + "#" * (2 * 1024 * 1024))
+        check(run(root, out=sink, only=("product",)) == 1, "a 2 MB source file is scanned")
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            run(Path(tmp), out=io.StringIO())
+            check(False, "zero files must be an error")
+        except Usage:
+            pass
+    total = len(CAUGHT) + len(NOT_CAUGHT) + 14 + 1
+    for f in failures:
+        print("FAIL " + f)
+    print("self-test: %d checks, %d failed" % (total, len(failures)))
+    return 1 if failures else 0
+
+
+def main():
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    parser = argparse.ArgumentParser(description="No Claude Code room inside a running product.")
+    parser.add_argument("--root", default=".", help="repo or folder to scan (default: cwd)")
+    parser.add_argument("--write-baseline", action="store_true")
+    parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--only", action="append", default=[], metavar="DIR")
+    args = parser.parse_args()
+    try:
+        if args.self_test:
+            return self_test()
+        root = Path(args.root).resolve()
+        only = [o.replace("\\", "/").strip("/") for o in args.only]
+        for o in only:
+            if not (root / o).exists():
+                raise Usage("--only %s does not exist" % o)
+        return run(root, write=args.write_baseline, only=only)
+    except Usage as error:
+        print("error: %s" % error, file=sys.stderr)
+    except Exception as error:  # never let a crash look like "findings"
+        print("internal error: %s: %s" % (type(error).__name__, error), file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

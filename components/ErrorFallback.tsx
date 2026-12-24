@@ -15,23 +15,27 @@ const button: CSSProperties = { display: "inline-flex", alignItems: "center", ju
 const filled: CSSProperties = { ...button, background: C.main, color: C.page };
 const plain: CSSProperties = { ...button, background: "transparent", color: C.main };
 
-/** The page was reached by a link inside the site, not loaded by the browser itself. */
-function cameByLink(): boolean {
+/** The address the browser itself loaded, if the visitor has since come to another page by a link inside the site. */
+function landedElsewhere(): URL | null {
   try {
-    const nav = performance.getEntriesByType("navigation")[0];
-    return !!nav && new URL(nav.name).pathname !== window.location.pathname;
+    const landing = new URL(performance.getEntriesByType("navigation")[0].name);
+    return landing.pathname === window.location.pathname ? null : landing;
   } catch {
-    return false;
+    return null;
   }
 }
 
 export function ErrorFallback({ error }: { error: Error }) {
   const [shown, setShown] = useState(false);
   // A page whose script did not load after a press on a link: load that page the ordinary way. Only once: after that
-  // the browser itself has loaded this address.
+  // the browser itself has loaded this address. What the visit's first address said after "?" goes along: it may say that
+  // an advert brought the visitor, and nothing else keeps that.
   useLayoutEffect(() => {
-    if (error?.name === "ChunkLoadError" && navigator.onLine && cameByLink()) window.location.reload();
-    else setShown(true);
+    const landing = error?.name === "ChunkLoadError" && navigator.onLine ? landedElsewhere() : null;
+    const { pathname, search, hash } = window.location;
+    if (!landing) setShown(true);
+    else if (landing.search && !search) window.location.replace(pathname + landing.search + hash);
+    else window.location.reload();
   }, [error]);
 
   return (

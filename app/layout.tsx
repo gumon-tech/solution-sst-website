@@ -58,10 +58,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en-GB" className={`${display.variable} ${body.variable}`} suppressHydrationWarning>
       <head>
-        {/* First: keeps the page when one of its script files does not load. */}
+        {/* Keeps the page when one of its script files does not load. */}
         <script dangerouslySetInnerHTML={{ __html: KEEP_PAGE }} />
-        {/* Marks the page as script-capable so scroll-reveal content can start hidden. */}
-        <script dangerouslySetInnerHTML={{ __html: "document.documentElement.classList.add('js')" }} />
       </head>
       <body>
         <a href="#main" className="skip-link">

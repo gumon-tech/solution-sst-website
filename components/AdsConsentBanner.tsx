@@ -183,21 +183,28 @@ export function AdsConsentBanner({ adsId, conversionLabel, conversionValue, curr
   // On first load, after a choice in another tab of this site (withdrawal stops the tag at once), and when Back
   // restores this page from memory, which got no storage events while it was away.
   useEffect(() => {
-    follow(true);
     const onStorage = (e: StorageEvent) => {
       if (e.key === CONSENT_STORAGE_KEY || e.key === null) follow(false);
     };
     const onPageShow = (e: PageTransitionEvent) => {
       if (e.persisted) follow(false);
     };
-    window.addEventListener("storage", onStorage);
-    window.addEventListener("pageshow", onPageShow);
-    return () => {
+    // The banner leaves the page only if it crashed: without it an Accept cannot be taken back, so the tag stops too.
+    const leave = () => {
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("pageshow", onPageShow);
-      // The banner leaves the page only if it crashed: without it an Accept cannot be taken back, so the tag stops too.
       deny(false);
     };
+    try {
+      follow(true);
+      window.addEventListener("storage", onStorage);
+      window.addEventListener("pageshow", onPageShow);
+    } catch (e) {
+      // React has no clean-up to call for an effect that did not finish.
+      leave();
+      throw e;
+    }
+    return leave;
   }, [follow]);
 
   // Once closed, focus goes back to the control that opened it (not before: the page is inert under the box).

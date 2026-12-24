@@ -26,7 +26,8 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Build
-        run: npx --no-install next build
+        run: |
+          for i in 1 2 3; do npx --no-install next build && exit 0; echo "::warning::next build failed (try $i of 3; next/font downloads Google Fonts at build time, a network blip fails it)"; sleep 20; done; exit 1
       # Chrome comes with the runner; the script fails if there is none.
       - name: The page works when its scripts do not
         run: node scripts/test-page-failure.mjs

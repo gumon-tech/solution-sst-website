@@ -14,6 +14,8 @@ import { fileURLToPath } from "node:url";
 // ---- This shop -----------------------------------------------------------------------
 /** The WhatsApp source tag of the fallback's button. */
 const FALLBACK_TAG = "E";
+/** How every WhatsApp message ends on a visit from an advert, or "". */
+const AD_TAG = " [web-AD]";
 /** A visit on which components/AdSource.tsx, part of the layout, throws. */
 const CRASH = { url: "/?gclid=TESTONLY_0123456789abcdef", script: `{ const add = document.addEventListener; document.addEventListener = function (type, ...a) { if (type === "contextmenu") throw new Error("test"); return add.call(this, type, ...a); }; }` };
 /** A page linked from the home page, and what makes components/Accordion.tsx on it throw. */
@@ -34,9 +36,12 @@ const startup = (page) => [...new Set([...readFileSync(path.join(OUT, page, "ind
 /** { file, how, times }: broken for the first `times` requests of the page, or always. */
 let broken = null;
 let asked = []; // every request, in order
+let queries = []; // what each of them had after "?"
+let slowStyles = 0; // ms every stylesheet takes
 const HOW = {
   "not found": (r) => r.writeHead(404, { "content-type": "text/html" }).end("<!DOCTYPE html><title>Not found</title>"),
   "wrong content": (r) => r.writeHead(200, { "content-type": "text/javascript" }).end(""),
+  "a web page": (r) => r.writeHead(200, { "content-type": "text/html" }).end("<!DOCTYPE html><title>Sign in to the network</title>"),
 };
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".webp": "image/webp", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".txt": "text/plain", ".jpg": "image/jpeg", ".png": "image/png" };
 /** A site under a path (GitHub Pages without a domain) is served at that path. */
@@ -44,10 +49,12 @@ const PREFIX = startup("").at(0).split("/_next/")[0];
 const site = http.createServer((q, r) => {
   const url = decodeURIComponent(new URL(q.url, "http://x").pathname);
   asked.push(url);
+  queries.push(new URL(q.url, "http://x").search);
   if (url === broken?.file && asked.filter((u) => u === url).length <= (broken.times ?? Infinity)) return HOW[broken.how](r);
   let file = path.join(OUT, url.slice(PREFIX.length));
   if (existsSync(file) && statSync(file).isDirectory()) file = path.join(file, "index.html");
   if (!existsSync(file)) return r.writeHead(404).end();
+  if (slowStyles && file.endsWith(".css")) return void setTimeout(() => r.writeHead(200, { "content-type": "text/css", "cache-control": "no-store" }).end(readFileSync(file)), slowStyles);
   r.writeHead(200, { "content-type": TYPES[path.extname(file)] ?? "application/octet-stream", "cache-control": "no-store" }).end(readFileSync(file));
 });
 await new Promise((ok) => site.listen(Number(process.env.PORT ?? 0), "127.0.0.1", ok));
@@ -68,9 +75,9 @@ process.on("exit", () => {
 });
 for (const s of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(s, () => process.exit(1));
 setTimeout(() => {
-  console.error("test-page-failure: gave up after 4 minutes");
+  console.error("test-page-failure: gave up after 10 minutes");
   process.exit(1);
-}, 240_000).unref();
+}, 600_000).unref();
 const ws = new WebSocket(
   await new Promise((ok, no) => {
     let err = "";
@@ -106,9 +113,10 @@ const cdp = (method, params = {}, sessionId) =>
 const WORKS = `Object.keys(document.querySelector("footer") ?? {}).some((k) => k.startsWith("__react"))`;
 
 /** A new visitor. script: runs before every page. */
-async function visitor(url, { script = "", size = [1280, 900] } = {}) {
+async function visitor(url, { script = "", size = [1280, 900], phoneNet = false } = {}) {
   sent = [];
   asked = [];
+  queries = [];
   opened = [];
   const { browserContextId } = await cdp("Target.createBrowserContext");
   const { targetId } = await cdp("Target.createTarget", { url: "about:blank", browserContextId });
@@ -119,7 +127,7 @@ async function visitor(url, { script = "", size = [1280, 900] } = {}) {
     return r.result.value;
   };
   const until = async (test) => {
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < (phoneNet ? 400 : 60); i++) {
       if (typeof test === "function" ? test() : await run(test).catch(() => false)) return true;
       await sleep(100);
     }
@@ -128,6 +136,8 @@ async function visitor(url, { script = "", size = [1280, 900] } = {}) {
   await cdp("Page.enable", {}, sessionId);
   await cdp("Network.enable", {}, sessionId);
   await cdp("Emulation.setDeviceMetricsOverride", { width: size[0], height: size[1], deviceScaleFactor: 1, mobile: false }, sessionId);
+  // Regular 3G: 100 ms, 750 kbit/s.
+  if (phoneNet) await cdp("Network.emulateNetworkConditions", { offline: false, latency: 100, downloadThroughput: 93_750, uploadThroughput: 31_250 }, sessionId);
   // Limits of a minute or more pass at once, up to a day.
   const source = `if (location.origin === ${JSON.stringify(BASE)}) {
     { const real = window.setTimeout; window.setTimeout = (fn, ms, ...a) => real(fn, ms >= 60000 && ms < 86400000 ? 800 : ms, ...a); }
@@ -163,7 +173,7 @@ async function visitor(url, { script = "", size = [1280, 900] } = {}) {
         layout: !!document.querySelector("footer"),
         whatsApp: [...document.querySelectorAll('a[href^="https://wa.me/"]')].map((a) => a.href),
         phone: document.querySelectorAll('a[href^="tel:"]').length,
-        hidden: [...document.querySelectorAll("main *, section *")].filter((e) => e.textContent.trim() && getComputedStyle(e).opacity === "0" && !e.closest("[aria-hidden=true]")).length,
+        hidden: [...document.querySelectorAll("body *")].filter((e) => e.textContent.trim() && getComputedStyle(e).opacity === "0" && !e.closest("[aria-hidden=true]")).length,
         works: ${WORKS},
         stored: Object.keys(localStorage).concat(Object.keys(sessionStorage), document.cookie || []),
       })`),
@@ -204,9 +214,11 @@ const normal = {
 };
 await v.end();
 
+const short = (file) => path.basename(file).replace(/-[0-9a-f]{16}/, "");
+
 // ---- a startup file is missing ------------------------------------------------------------------------------
 for (const file of startup("")) {
-  const name = `startup file ${path.basename(file).replace(/-[0-9a-f]{16}/, "")} missing`;
+  const name = `startup file ${short(file)} missing`;
   broken = { file, how: "not found" };
   v = await visitor("/");
   await v.until(() => asked.filter((u) => u === file).length > 1);
@@ -214,12 +226,83 @@ for (const file of startup("")) {
   const p = await v.page();
   check(`${name}: the page stays, all of it in view`, !p.error && !p.fallback && p.heading === normal.heading && p.whatsApp.length === normal.whatsApp && !p.hidden, p);
   if (normal.whatsApp && !(await v.run(`!!document.querySelector("dialog[open]")`))) check(`${name}: WhatsApp can be pressed`, (await v.press('a[href^="https://wa.me/"]')) && opened.some((u) => u.startsWith("https://wa.me/")));
+  // Safari answers the same address from its memory, a "not found" too.
+  check(`${name}: the second try has another address`, new Set(queries.filter((_, i) => asked[i] === file)).size === 2);
   check(`${name}: asked for twice, no more; nothing sent or stored`, asked.filter((u) => u === file).length === 2 && !sent.length && !p.stored.length, [asked.filter((u) => u === file).length, sent, p.stored]);
   await v.end();
   broken = { file, how: "not found", times: 1 };
   v = await visitor("/");
   check(`${name} once: the page works after the second try`, await v.until(WORKS));
   await v.end();
+}
+
+// ---- a startup file arrives with something else in it: the whole page in view, or the fallback --------------------------
+/** The page, or the fallback in its place: a way on, all of it in view, nothing sent or stored. */
+async function usable(name) {
+  const p = await v.page();
+  check(`${name}: page or fallback, all in view`, !p.error && !!p.heading && !p.hidden && (p.fallback || (p.heading === normal.heading && p.whatsApp.length === normal.whatsApp)), p);
+  if (normal.whatsApp && !(await v.run(`!!document.querySelector("dialog[open]")`))) check(`${name}: WhatsApp can be pressed`, (await v.press('a[href^="https://wa.me/"]')) && opened.some((u) => u.startsWith("https://wa.me/")));
+  check(`${name}: nothing sent or stored`, !sent.filter((r) => !r.includes("//wa.me/")).length && !p.stored.length, [sent, p.stored]);
+}
+for (const file of startup("")) {
+  for (const how of ["wrong content", "a web page"]) {
+    broken = { file, how };
+    v = await visitor("/");
+    await sleep(1500);
+    await usable(`startup file ${short(file)}, ${how}`);
+    await v.end();
+  }
+}
+
+// ---- a startup file is missing before the stylesheet is there, which holds the guard back -------------------------------
+const pageFile = startup("").find((f) => f.includes("/app/page-"));
+const layoutFile = startup("").find((f) => f.includes("/app/layout-"));
+for (const ms of [100, 1000]) {
+  slowStyles = ms;
+  for (const file of [pageFile, layoutFile]) {
+    broken = { file, how: "not found" };
+    v = await visitor("/");
+    await sleep(1800);
+    await usable(`styles ${ms} ms late, ${short(file)} missing`);
+    check(`styles ${ms} ms late, ${short(file)} missing: asked for twice`, asked.filter((u) => u === file).length === 2);
+    await v.end();
+    broken = { file, how: "not found", times: 1 };
+    v = await visitor("/");
+    check(`styles ${ms} ms late, ${short(file)} missing once: the page works after the second try`, await v.until(WORKS));
+    await v.end();
+  }
+}
+slowStyles = 0;
+broken = { file: pageFile, how: "not found" };
+v = await visitor("/", { phoneNet: true });
+await v.until(() => asked.filter((u) => u === pageFile).length > 1);
+await sleep(1500);
+await usable("on 3G, the page's file missing");
+await v.end();
+
+// ---- a normal visit: what has been on the screen is never hidden again, and nothing moves ---------------------------------
+broken = null;
+const WATCH = `window.__flash = []; window.__moved = 0;
+  new PerformanceObserver((l) => l.getEntries().forEach((e) => (window.__moved += e.value))).observe({ type: "layout-shift", buffered: true });
+  let painted = false; new PerformanceObserver(() => (painted = true)).observe({ type: "paint", buffered: true });
+  (function look() { if (painted) for (const e of document.querySelectorAll("[data-reveal]")) { const r = e.getBoundingClientRect(); if (r.top < innerHeight && r.bottom > 0 && r.height && getComputedStyle(e).opacity !== "1") window.__flash.push(getComputedStyle(e).opacity); } requestAnimationFrame(look); })();`;
+for (const size of [[1280, 900], [375, 667]]) {
+  for (const phoneNet of [false, true]) {
+    v = await visitor("/", { size, script: WATCH, phoneNet });
+    const works = await v.until(WORKS);
+    await sleep(1200);
+    const name = `normal visit at ${size[0]}${phoneNet ? " on 3G" : ""}`;
+    check(`${name}: nothing on the screen is hidden at any moment`, works && !(await v.run("window.__flash.length")), await v.run("window.__flash.slice(0, 5)"));
+    // A web font that arrives late on 3G moves a line a little (0.01 at most seen).
+    const moved = await v.run("window.__moved");
+    check(`${name}: nothing moves (layout shift ${moved.toFixed(4)})`, moved < 0.05);
+    if (!phoneNet) {
+      await v.run(`(async () => { for (let y = 0; y < document.body.scrollHeight; y += 200) { scrollTo({ top: y, behavior: "instant" }); await new Promise((r) => setTimeout(r, 60)); } })()`);
+      await sleep(900);
+      check(`${name}: every part has appeared after scrolling`, !(await v.run(`[...document.querySelectorAll("[data-reveal]")].filter((e) => e.getClientRects().length && e.getBoundingClientRect().left < innerWidth && getComputedStyle(e).opacity !== "1").length`)));
+    }
+    await v.end();
+  }
 }
 
 // ---- something throws -------------------------------------------------------------------------------------------
@@ -236,8 +319,15 @@ for (const size of [[1280, 900], [375, 667]]) {
 
 // ---- the next page's file is missing, after a press on a link ---------------------------------------------------------
 const nextFile = startup(NEXT).find((f) => f.includes(`/app${NEXT}page-`));
-const go = async (options) => {
-  v = await visitor("/", options);
+/** Back brings the home page, not only its address. */
+const back = async (name) => {
+  await v.run("history.back()");
+  await v.until(`location.pathname === ${JSON.stringify(PREFIX + "/")} && document.querySelector("h1")?.textContent.trim() === ${JSON.stringify(normal.heading)}`);
+  const b = await v.page();
+  check(`${name}: Back brings the page before`, b.path === PREFIX + "/" && b.heading === normal.heading && !b.error && !b.fallback, b);
+};
+const go = async ({ landing = "/", ...options } = {}) => {
+  v = await visitor(landing, options);
   await v.until(WORKS);
   await sleep(500);
   if (await v.run(`!!document.querySelector("dialog[open]")`)) await v.press("dialog[open] button", "Reject");
@@ -249,14 +339,39 @@ const go = async (options) => {
 broken = { file: nextFile, how: "not found" };
 await go();
 let p = await v.page();
-check(`${NEXT} file missing: that page is loaded the ordinary way, once`, p.path === PREFIX + NEXT && !p.error && !p.fallback && !!p.heading && p.heading !== normal.heading && loads(NEXT) === 1, [p, loads(NEXT)]);
+check(`${NEXT} file missing: that page is loaded the ordinary way, once`, p.path === PREFIX + NEXT && !p.error && !p.fallback && !!p.heading && !p.hidden && p.heading !== normal.heading && loads(NEXT) === 1, [p, loads(NEXT)]);
+await back(`${NEXT} file missing`);
 await v.end();
 
 broken = { file: nextFile, how: "wrong content" };
 for (const size of [[1280, 900], [375, 667]]) {
   await go({ size });
   p = await v.page();
-  check(`${NEXT} file of wrong content at ${size[0]}: loaded once, no loop, no bare error`, p.path === PREFIX + NEXT && !p.error && !!p.heading && loads(NEXT) === 1, [p, loads(NEXT)]);
+  check(`${NEXT} file of wrong content at ${size[0]}: loaded once, no loop, no bare error`, p.path === PREFIX + NEXT && !p.error && !!p.heading && !p.hidden && loads(NEXT) === 1, [p, loads(NEXT)]);
+  await back(`${NEXT} file of wrong content at ${size[0]}`);
+  await v.end();
+}
+
+// What the first address said (an advert's click id) goes along on that load, and nothing is stored for it.
+broken = { file: nextFile, how: "not found", times: 1 };
+await go({ landing: "/?gclid=TESTONLY_0123456789abcdef" });
+await v.until(WORKS);
+p = await v.page();
+check(`${NEXT} file missing once on a visit from an advert: loaded once, the click id still in the address`, p.path === PREFIX + NEXT && p.works && !!p.heading && !p.error && !p.fallback && loads(NEXT) === 1 && (await v.run("location.search")) === "?gclid=TESTONLY_0123456789abcdef", [p, loads(NEXT)]);
+if (AD_TAG) check(`${NEXT} file missing once on a visit from an advert: the WhatsApp buttons still say so`, p.whatsApp.some((h) => decodeURIComponent(h).endsWith(AD_TAG)), p.whatsApp);
+check(`${NEXT} file missing once on a visit from an advert: nothing sent, only the answer to the banner stored`, !sent.length && p.stored.every((k) => k.includes("consent")), [sent, p.stored]);
+await back(`${NEXT} file missing once on a visit from an advert`);
+await v.end();
+
+// Loading the page again by itself must end: here the same failure is waiting after every load.
+broken = null;
+const LOAD_ERROR = PAGE_CRASH.replace('new Error("test")', 'Object.assign(new Error("test"), { name: "ChunkLoadError" })');
+for (const landing of ["/", NEXT]) {
+  if (landing === NEXT) v = await visitor(NEXT, { script: LOAD_ERROR });
+  else await go({ script: LOAD_ERROR });
+  await sleep(1500);
+  p = await v.page();
+  check(`${NEXT} fails after every load, from ${landing}: loaded once, then the fallback`, p.fallback && loads(NEXT) === 1, [p, loads(NEXT)]);
   await v.end();
 }
 

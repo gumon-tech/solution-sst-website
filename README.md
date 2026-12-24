@@ -29,6 +29,7 @@ content/_booking-terms.md   the only place deposit, paying and changes are worde
 lib/site.ts                 name, address, phone, deposit, Maps link, the indexable switch; hours come from data/hours.json via lib/hours-text.ts
 lib/whatsapp.ts             wa.me links and the [web-X] source tags (register in docs/design/DIRECTION.md section 8)
 lib/consent.ts              consent-gated Google Ads tag (gtag.js, Consent Mode v2); shop-neutral, with components/CookieConsent.tsx and AdsConsentBanner.tsx
+lib/keep-page.ts            keeps the page as served when one of its script files does not load; components/ErrorFallback.tsx is what shows if something still throws (npm run test:page, after a build)
 lib/structured-data.ts      DaySpa, Service/Offer, FAQPage, BreadcrumbList JSON-LD
 docs/design/DIRECTION.md    research, design tokens, layouts, motion, WhatsApp register
 public/img/                 the shop's own photos from its Wix site, WebP 800 and 1600 wide

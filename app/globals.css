@@ -219,7 +219,7 @@ body {
   animation-delay: calc(var(--i, 0) * 60ms);
 }
 
-/* Scroll reveal: only hidden once the inline script has set .js on <html>. */
+/* Scroll reveal: only hidden once the app runs and has set .js on <html> (components/RevealObserver.tsx). */
 .js [data-reveal] {
   opacity: 0;
   transform: translateY(16px);

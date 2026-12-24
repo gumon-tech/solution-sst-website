@@ -1,0 +1,33 @@
+# The page when its own script files fail, in a real browser (scripts/test-page-failure.mjs), on every pull request and on
+# every push to main (the deploy does not wait for it). Apart from auto-merge-shop-agent.yml on purpose: that workflow's
+# rules and rights stay as they are. Nothing here can write.
+name: Page failure
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: page-failure-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Build
+        run: |
+          for i in 1 2 3; do npx --no-install next build && exit 0; echo "::warning::next build failed (try $i of 3; next/font downloads Google Fonts at build time, a network blip fails it)"; sleep 20; done; exit 1
+      # Chrome comes with the runner; the script fails if there is none.
+      - name: The page works when its scripts do not
+        run: node scripts/test-page-failure.mjs

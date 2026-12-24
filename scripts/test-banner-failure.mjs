@@ -269,5 +269,20 @@ check("crashed after Accept: the page stays and the pressed link has no ad click
 check("crashed after Accept: no ad click sent, Google told no", !sent.some(isClick) && (await v.lastConsent()) === "denied", [sent, await v.lastConsent()]);
 await v.end();
 
+// Its first effect throws after it has granted consent, or while it adds the Google tag: consent goes back to denied.
+for (const [name, script] of [
+  ["listening for other tabs", `{ const add = window.addEventListener; window.addEventListener = function (type, ...a) { if (type === "storage") { window.__crashed = true; throw new Error("test"); } return add.call(this, type, ...a); }; }`],
+  ["adding the Google tag", `{ const add = Node.prototype.appendChild; Node.prototype.appendChild = function (el) { if (String(el.src).includes("googletagmanager")) { window.__crashed = true; throw new Error("test"); } return add.call(this, el); }; }`],
+]) {
+  v = await visitor({ accepted: true, script });
+  await v.until("window.__crashed");
+  await sleep(500);
+  await v.press(WHATSAPP);
+  const now = await v.page();
+  check(`crashed ${name}: the page stays, the pressed link has no ad click code`, !now.error && now.heading === normal.heading && normal.whatsApp.includes(await v.run("window.__pressed.at(-1)")), now);
+  check(`crashed ${name}: Google told no, no conversion waiting, no ad click sent`, !sent.some(isClick) && (await v.run("window.__crashed")) && (await v.lastConsent()) === "denied" && !(await v.run(`[...window.dataLayer].some((d) => d[0] === "event")`)), [sent, await v.lastConsent()]);
+  await v.end();
+}
+
 console.log(failed ? `\ntest-banner-failure: ${failed} failed` : "\ntest-banner-failure OK");
 process.exit(failed ? 1 : 0);

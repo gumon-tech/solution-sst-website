@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Phone } from "lucide-react";
 import { Ornament } from "@/components/Ornament";
 import { WaLink } from "@/components/Button";
-import { CookieSettingsButton } from "@/components/CookieConsent";
+import { CookieSettingsButton, CountsSwitch } from "@/components/CookieConsent";
 import { closuresForBuild } from "@/lib/closures-data";
 import { closureLabel } from "@/lib/hours-text";
 import { fill } from "@/lib/content";
@@ -118,6 +118,9 @@ export function Footer() {
           </p>
           {SITE.googleAds.id && c.cookies ? (
             <CookieSettingsButton className="link inline-flex min-h-[44px] items-center text-sm">{c.cookies.settings}</CookieSettingsButton>
+          ) : null}
+          {c.counts ? (
+            <CountsSwitch text={c.counts} className="flex flex-col items-center text-center text-sm text-gold-pale md:flex-row md:gap-x-3" buttonClassName="link inline-flex min-h-[44px] items-center" />
           ) : null}
         </div>
       </div>

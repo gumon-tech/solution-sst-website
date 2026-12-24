@@ -92,8 +92,23 @@ export const SITE = {
     clickLogRetention: "separately, its server security logs, which include IP address and browser type, are kept for up to 13 months, including backup copies" as string,
   },
 
-  /** Date the privacy notice text last changed. */
-  privacyUpdated: "23 December 2026",
+  /**
+   * Visitor counts (lib/counts.ts): daily totals, no ID, only to improve this website, never for ads, so kept apart
+   * from googleAds. on: false (or endpoint "") = off: nothing of it is built and the words about it leave the banner,
+   * the footer and the privacy notice ({{#if visitor_counts}}). Needs googleAds.id set: the cookie banner carries the
+   * wording, and nothing is counted before it has been shown. check-site pins the shop and the endpoint.
+   */
+  visitorCounts: {
+    on: true as boolean,
+    /** This shop's own receiving system (https, always answers 204). next.config.mjs reads it into NEXT_PUBLIC_COUNTS_ENDPOINT. */
+    endpoint: "https://sst-shop-agent.gumon.io/m/count" as string,
+    site: "sst",
+    /** For the privacy notice; the receiving system deletes the totals after this. */
+    keepMonths: 24,
+  },
+
+  /** THE ONE PLACE for the date on the privacy notice. Before merging, set it to the London day the change goes live. */
+  privacyUpdated: "25 December 2026",
   /** Shown in the footer legal line. */
   builtBy: "Gumon Technology",
   /** builtBy in the footer links here. */

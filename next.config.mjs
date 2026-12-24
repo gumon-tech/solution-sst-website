@@ -18,6 +18,17 @@ if (adsId && !/^AW-\d+$/.test(adsId)) throw new Error(`next.config.mjs: googleAd
 const clickEndpoint = /clickEndpoint:\s*"([^"]*)"/.exec(site)?.[1];
 const siteId = /siteId:\s*"([^"]*)"/.exec(site)?.[1];
 if (clickEndpoint === undefined || siteId === undefined) throw new Error("next.config.mjs: googleAds.clickEndpoint or siteId not found in lib/site.ts");
+
+// Visitor counts (lib/site.ts visitorCounts, lib/counts.ts). Off = "" here, and nothing of it is built.
+const counts = /visitorCounts:\s*\{([\s\S]*?)\n  \}/.exec(site)?.[1] ?? "";
+const countsOn = /\bon:\s*(true|false)\b/.exec(counts)?.[1];
+const countsSite = /\bsite:\s*"([^"]*)"/.exec(counts)?.[1];
+let countsEndpoint = /\bendpoint:\s*"([^"]*)"/.exec(counts)?.[1];
+if (!countsOn || countsEndpoint === undefined || !countsSite) throw new Error("next.config.mjs: visitorCounts { on, endpoint, site } not found in lib/site.ts");
+if (countsOn === "false") countsEndpoint = "";
+if (countsEndpoint && !adsId) throw new Error("next.config.mjs: visitorCounts needs googleAds.id: the cookie banner carries its wording");
+if (countsEndpoint && !/^https:\/\/[A-Za-z0-9.-]+\/[A-Za-z0-9._~\/-]*$/.test(countsEndpoint)) throw new Error(`next.config.mjs: visitorCounts.endpoint "${countsEndpoint}" is not an https URL with a path`);
+
 let cv = "";
 let keepDays = "";
 if (clickEndpoint) {
@@ -32,7 +43,7 @@ if (clickEndpoint) {
   // Days the browser keeps the click reference after Accept (lib/clickstore.ts).
   keepDays = /clickKeepDays:\s*(\d+)\b/.exec(site)?.[1] ?? "";
   if (!(Number(keepDays) > 0)) throw new Error("next.config.mjs: googleAds.clickKeepDays is not a number of days above 0 in lib/site.ts");
-  cv = consentVersion(fileURLToPath(new URL(".", import.meta.url)), siteId, retention, logRetention, keepDays);
+  cv = consentVersion(fileURLToPath(new URL(".", import.meta.url)), siteId, retention, logRetention, keepDays, countsEndpoint !== "");
   if (!/^[A-Za-z0-9._-]{1,32}$/.test(cv)) throw new Error(`next.config.mjs: consent text version "${cv}" is not [A-Za-z0-9._-]{1,32}`);
 }
 
@@ -48,6 +59,8 @@ const nextConfig = {
     NEXT_PUBLIC_CLICK_REF_SITE: clickEndpoint ? siteId : "",
     NEXT_PUBLIC_CLICK_KEEP_DAYS: keepDays,
     NEXT_PUBLIC_CONSENT_VERSION: cv,
+    NEXT_PUBLIC_COUNTS_ENDPOINT: countsEndpoint,
+    NEXT_PUBLIC_COUNTS_SITE: countsEndpoint ? countsSite : "",
   },
 };
 

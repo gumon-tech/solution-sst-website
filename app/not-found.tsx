@@ -17,7 +17,8 @@ export const metadata: Metadata = pageMetadata({
 export default function NotFound() {
   const b = doc.preamble;
   return (
-    <section className="relative overflow-hidden">
+    // data-not-found: lib/counts.ts counts "/404/" here, never the address that was typed.
+    <section className="relative overflow-hidden" data-not-found="">
       <div className="pointer-events-none absolute inset-y-0 right-0 hidden w-[40%] lg:block" aria-hidden="true">
         <Img k="purple-stones-still" alt="" sizes="40vw" small className="h-full w-full object-cover opacity-30" />
       </div>

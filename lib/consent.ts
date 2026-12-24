@@ -117,6 +117,11 @@ export function dropEarlierReject(): void {
     .forEach((k) => window.localStorage.removeItem(k));
 }
 
+/** At page load: entries under another version of the words that are past their days, or unreadable, go. */
+export function dropExpiredChoices(): void {
+  for (const k of otherKeys()) if (!readStored(Date.now(), k)) window.localStorage.removeItem(k);
+}
+
 /** Every key that holds a choice under another version of the words. Empty if storage is blocked. */
 function otherKeys(): string[] {
   try {

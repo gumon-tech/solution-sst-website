@@ -1,14 +1,17 @@
-# Visitor counts in a real browser, on every pull request: scripts/test-counts.mjs serves the built site, sends every other
+# Visitor counts in a real browser, on every pull request, and on every push to main (the deploy, pages.yml, does not wait for it).
+# scripts/test-counts.mjs serves the built site, sends every other
 # host name to a local receiver and compares each counting request, whole, with the one expected. Apart from
 # auto-merge-shop-agent.yml on purpose: that workflow's rules and rights stay as they are. Nothing here can write.
 name: Visitor counts
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
 permissions:
   contents: read
 concurrency:
-  group: visitor-counts-${{ github.event.pull_request.number }}
+  group: visitor-counts-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
   browser:

@@ -7,6 +7,7 @@ import {
   CONSENT_STORAGE_KEY,
   canReadStorage,
   deny,
+  dropExpiredChoices,
   grant,
   otherVersionChoice,
   readChoice,
@@ -193,6 +194,7 @@ export function AdsConsentBanner({ adsId, conversionLabel, conversionValue, curr
   // On first load, after a choice in another tab of this site (withdrawal stops the tag at once), and when Back
   // restores this page from memory, which got no storage events while it was away.
   useEffect(() => {
+    dropExpiredChoices();
     follow(true);
     const onStorage = (e: StorageEvent) => {
       if (e.key === CONSENT_STORAGE_KEY || e.key === null) follow(false);

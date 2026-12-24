@@ -20,6 +20,10 @@ const SITE_ID = "sst";
 const POLICY = "/privacy/";
 const KEYS = "ads-consent:";
 const OLD_KEY = "ads-consent:sst-00000000";
+const OFF_KEY = "counts-off";
+const CLICK_KEY = "ads-click";
+/** This shop never had an undated key. */
+const UNDATED_KEY = null;
 // ----------------------------------------------------------------------------------------
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -55,13 +59,16 @@ const reads = /URLSearchParams|Math\.random|performance\.now|timeOrigin|navigato
 check("lib/counts.ts reads no address query, random number or clock to send", !reads, reads?.[0]);
 
 // ---- the site, and one receiver for every other host ---------------------------------------
+let slowStyles = false;
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".webp": "image/webp", ".avif": "image/avif", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".txt": "text/plain", ".ico": "image/x-icon" };
-const site = http.createServer((q, r) => {
+const site = http.createServer(async (q, r) => {
+  if (q.url.startsWith("/test-error.js")) return r.writeHead(200, { "content-type": "text/javascript" }).end('throw new Error("private-words")');
   let file = path.join(OUT, decodeURIComponent(new URL(q.url, "http://x").pathname));
   if (existsSync(file) && statSync(file).isDirectory()) file = path.join(file, "index.html");
   const found = existsSync(file);
   if (!found) file = path.join(OUT, "404.html");
-  r.writeHead(found ? 200 : 404, { "content-type": TYPES[path.extname(file)] ?? "application/octet-stream" });
+  if (slowStyles && file.endsWith(".css")) await sleep(4500);
+  r.writeHead(found ? 200 : 404, { "content-type": TYPES[path.extname(file)] ?? "application/octet-stream", "cache-control": "no-store" });
   r.end(readFileSync(file));
 });
 const tmp = mkdtempSync(path.join(tmpdir(), "counts-"));
@@ -131,7 +138,7 @@ const cdp = (method, params = {}, sessionId) =>
     ws.send(JSON.stringify({ id: lastId, method, params, sessionId }));
   });
 
-/** A new visitor: own storage. opts: store (localStorage before the first page), gpc, css, size [w, h]. */
+/** A new visitor: own storage. opts: store (localStorage before the first page), gpc, css, size [w, h], clock (the date it is). */
 async function visitor(opts = {}) {
   log = [];
   const { browserContextId } = await cdp("Target.createBrowserContext");
@@ -159,6 +166,7 @@ async function visitor(opts = {}) {
       const d = Object.getOwnPropertyDescriptor(Document.prototype, "referrer");
       Object.defineProperty(Document.prototype, "referrer", { configurable: true, get() { window.__referrerReads++; return d.get.call(this); } });
       window.addEventListener("click", (e) => { const a = e.target.closest?.("a[href]"); if (a && a.origin !== location.origin) e.preventDefault(); });
+      ${opts.clock ? `{ const now = Date.now, off = ${opts.clock} - now(); Date.now = () => now() + off; }` : ""}
       ${opts.gpc ? 'Object.defineProperty(Navigator.prototype, "globalPrivacyControl", { get: () => true });' : ""}
       if (${JSON.stringify(opts.css ?? "")}) document.addEventListener("DOMContentLoaded", () => { const s = document.createElement("style"); s.textContent = ${JSON.stringify(opts.css ?? "")}; document.head.append(s); });
       if (location.origin === ${JSON.stringify(BASE)} && !localStorage.getItem("test-seeded")) { localStorage.setItem("test-seeded", "1"); for (const [k, v] of Object.entries(${JSON.stringify(opts.store ?? {})})) localStorage.setItem(k, v); }
@@ -186,20 +194,45 @@ async function visitor(opts = {}) {
       referrerReads: () => run("window.__referrerReads"),
     };
   };
-  return { tab, first: await tab(), done: () => cdp("Target.disposeBrowserContext", { browserContextId }) };
+  const first = await tab();
+  /** Ends the visit, after a last look at what it left in the browser. */
+  const done = async (name, ...want) => {
+    await stored(first, name, want);
+    await cdp("Target.disposeBrowserContext", { browserContextId });
+  };
+  return { tab, first, done };
+}
+
+const VALUE = { choice: /^\{"choice":"(granted|denied)","at":\d{13}\}$/, off: /^\d{13}$/, click: /^\{"kind":"gclid","id":"TESTONLY_0123456789abcdef","at":\d{13}\}$/ };
+/** The browser holds exactly these entries, of these shapes, and nothing anywhere else. */
+async function stored(t, name, want) {
+  const { local, other } = await t.run(`(async () => ({
+    local: Object.entries(localStorage).filter(([k]) => k !== "test-seeded"),
+    other: [...Object.keys(sessionStorage), document.cookie, ...(await indexedDB.databases()).map((d) => d.name), ...(self.caches ? await caches.keys() : [])].filter(Boolean),
+  }))()`);
+  const kinds = local.map(([k, v]) => {
+    const kind = k === OLD_KEY || k === UNDATED_KEY ? "old" : k === OFF_KEY ? "off" : k === CLICK_KEY ? "click" : k.startsWith(KEYS) ? "choice" : k;
+    return kind === "old" || VALUE[kind]?.test(v) ? kind : `${k}=${v}`;
+  });
+  check(`${name}: stored: ${want.join(", ") || "nothing"}`, !other.length && kinds.sort().join() === [...want].sort().join(), JSON.stringify([local, other]));
 }
 
 const HEADERS = /^(host|connection|content-length|content-type|accept|accept-encoding|accept-language|origin|user-agent|priority|pragma|cache-control|dnt|sec-[a-z-]+)$/;
-/** Everything sent to a counting address so far, whole, is exactly this, in this order. */
-function sent(name, want) {
+/** Everything sent so far to the shop's receiver, or to a counting address anywhere, whole, is exactly this, in this order, and clicks ad click records. */
+function sent(name, want, clicks = 0) {
   const got = log.filter((r) => r.url.includes("/m/count"));
   const wrong = got.filter((r, i) => {
     const extra = Object.keys(r.headers).find((h) => !HEADERS.test(h));
     return extra || r.host !== HOST || r.url !== "/m/count" || r.method !== "POST" || r.headers["content-type"] !== "text/plain" || r.headers.origin !== BASE || r.body !== JSON.stringify({ v: 1, site: SITE_ID, keys: want[i] });
   });
-  const strange = log.filter((r) => r.method !== "GET" && !["/m/count", "/m/click"].includes(r.url) && r.headers.origin === BASE);
+  const click = log.filter((r) => r.host === HOST && r.url === "/m/click" && r.method === "POST");
+  const strange = log.filter((r) => {
+    if (got.includes(r)) return false;
+    if (click.includes(r)) return click.length !== clicks;
+    return r.host === HOST || (r.method !== "GET" && r.headers.origin === BASE) || (r.url + r.body).includes("private-words");
+  });
   const show = (r) => `${r.method} ${r.host}${r.url} ${r.body} ${Object.keys(r.headers).filter((h) => !HEADERS.test(h)).join(",")}`;
-  check(name, got.length === want.length && !wrong.length && !strange.length, `want ${JSON.stringify(want)}\n     got  ${[...got, ...strange].map(show).join("\n          ") || "nothing"}`);
+  check(name, got.length === want.length && !wrong.length && !strange.length && click.length === clicks, `want ${JSON.stringify(want)}\n     got  ${[...got, ...strange].map(show).join("\n          ") || "nothing"}`);
 }
 const choice = (c, days = 0) => JSON.stringify({ choice: c, at: Date.now() - days * DAY });
 const google = () => log.some((r) => r.host === "www.googletagmanager.com");
@@ -218,7 +251,7 @@ if (!ON) {
   check("counts off for the shop: no words about them in the notice or footer", !WORDS.test(words) && !/visitor counts/i.test(words));
   await t.go(POLICY);
   check(`counts off for the shop: no words about them on ${POLICY}`, !/visitor counts|on by default/i.test(await t.run("document.body.innerText")));
-  await v.done();
+  await v.done("counts off for the shop", "choice");
 } else {
   // From an ad: the same requests as anyone, nothing about the ad.
   let v = await visitor({ size: [375, 812] });
@@ -234,24 +267,26 @@ if (!ON) {
   await t.link("https://www.treatwell.co.uk/");
   await t.link("https://maps.google.com/");
   const pressed = ["whatsapp", "phone", "treatwell", "map"].map((k) => [`btn:${k}@/`]);
-  sent("Accept, then the four kinds of button", [first, ["notice:accept"], ...pressed]);
+  sent("Accept, then the four kinds of button", [first, ["notice:accept"], ...pressed], 1);
+  await stored(t, "Accept after an ad", ["choice", "click"]);
   check("Accept loads Google's tag", google());
   // A second tab rejects: the first one stops too, and stays stopped when the stored answer disappears.
   const t2 = await v.tab();
   await t2.go(POLICY);
   const more = [`page:${POLICY}`, "dev:phone"];
-  sent("second tab: its page, no source", [first, ["notice:accept"], ...pressed, more]);
+  sent("second tab: its page, no source", [first, ["notice:accept"], ...pressed, more], 1);
   await t2.press("Cookie settings");
   await t2.press("Reject");
+  await stored(t, "Reject in a second tab", ["choice"]);
   await t.link(WA);
   await t2.link(WA);
   await t2.run(`localStorage.removeItem(${JSON.stringify(await t2.run(`Object.keys(localStorage).find((k) => k.startsWith(${JSON.stringify(KEYS)}))`))})`);
   await sleep(300);
   await t.link(WA);
   await t2.link(WA);
-  sent("Reject in one tab: both stop, also after the stored answer disappears", [first, ["notice:accept"], ...pressed, more]);
+  sent("Reject in one tab: both stop, also after the stored answer disappears", [first, ["notice:accept"], ...pressed, more], 1);
   check("Reject: the switch says why", /because you chose Reject in Cookie settings/.test(await t.state()), await t.state());
-  await v.done();
+  await v.done("the answer taken away again");
 
   // Reject at once, then go on. A link from another site.
   v = await visitor();
@@ -262,7 +297,7 @@ if (!ON) {
   await t.go("/terms/");
   await t.link(WA);
   sent("Reject: no last request, nothing after", [["notice:shown", "page:/", "dev:desktop", "src:other"]]);
-  await v.done();
+  await v.done("Reject", "choice");
 
   // Nothing before the words could be read, and the referring address is not looked at either.
   for (const [name, css] of [["not rendered", "dialog,section{display:none!important}"], ["invisible", "dialog,dialog *,section,section *{visibility:hidden!important}"]]) {
@@ -272,7 +307,7 @@ if (!ON) {
     await t.link(WA);
     sent(`notice ${name}: nothing is sent`, []);
     check(`notice ${name}: the referring address is not read`, (await t.referrerReads()) === 0);
-    await v.done();
+    await v.done(`notice ${name}`);
   }
 
   // The browser's privacy signal wins over everything, Accept included.
@@ -281,10 +316,11 @@ if (!ON) {
   await t.go(AD_LANDING, REF);
   await t.press("Accept");
   await t.link(WA);
-  sent("Global Privacy Control: nothing, even after Accept", []);
+  // Accept is still a yes to the ad click record, which is not a count.
+  sent("Global Privacy Control: no count, even after Accept", [], 1);
   check("Global Privacy Control: the referring address is not read", (await t.referrerReads()) === 0);
   check("Global Privacy Control: the switch says why", /Global Privacy Control/.test(await t.state()), await t.state());
-  await v.done();
+  await v.done("Global Privacy Control, Accept after an ad", "choice", "click");
 
   // The visitor's own switch, in another tab too.
   v = await visitor();
@@ -300,10 +336,19 @@ if (!ON) {
   await t.go("/");
   await t.link(WA);
   sent("switched off in one tab: both stop, also after a reload", before);
+  await t.press("Cookie settings");
+  await t.press("Accept");
+  await t.link(WA);
+  sent("Accept while switched off: still silent", before);
+  check("Accept while switched off: still off", /You turned them off in this browser/.test(await t.state()), await t.state());
+  await t.go("/");
+  await t.link(WA);
+  sent("Accept while switched off, after a reload: still silent", before);
+  await stored(t, "Accept while switched off", ["choice", "off"]);
   await t.press("Turn on visitor counts");
   await t.link(WA);
   sent("switched on again: only what comes next", [...before, ["btn:whatsapp@/"]]);
-  await v.done();
+  await v.done("switched on again", "choice");
 
   // A Reject given to older words: asked again, not counted until a new answer or the switch.
   v = await visitor({ store: { [OLD_KEY]: choice("denied", 100) } });
@@ -315,28 +360,47 @@ if (!ON) {
     check(`Reject under older words${again}: notice open, the switch says why`, WORDS.test(await t.run("document.body.innerText")) && /under another version of our cookie notice\. Turn on/.test(await t.state()), await t.state());
   }
   check("Reject under older words: the referring address is not read", (await t.referrerReads()) === 0);
+  await stored(t, "Reject under older words", ["old"]);
   await t.press("Turn on visitor counts");
   await t.link(WA);
   await t.go("/terms/");
   sent("Reject under older words, then the switch: counted from there on", [["btn:whatsapp@/terms/"], ["notice:shown", "page:/terms/", "dev:desktop"]]);
-  await v.done();
+  await v.done("Reject under older words, then the switch");
   v = await visitor({ store: { [OLD_KEY]: choice("denied", 100) } });
   t = v.first;
   await t.go("/");
   await t.press("Accept");
   await t.link(WA);
   sent("Reject under older words, then Accept: only what comes next", [["btn:whatsapp@/"]]);
-  await v.done();
+  await v.done("Reject under older words, then Accept", "choice");
   v = await visitor({ store: { [OLD_KEY]: choice("denied", 183) } });
   await v.first.go("/");
   sent("Reject under older words, over 182 days ago: as a first visit", [["notice:shown", "page:/", "dev:desktop"]]);
-  await v.done();
+  await v.done("Reject under older words, over 182 days ago");
+  // An error on the page: that there was one, not what it said. A slow page: that it was slow, not how slow.
+  v = await visitor();
+  t = v.first;
+  await t.go("/");
+  await t.press("Accept");
+  const fail = () => t.run('new Promise((r) => { const s = document.createElement("script"); s.src = "/test-error.js?" + document.scripts.length; s.onload = r; document.head.append(s); })');
+  await fail();
+  await fail();
+  await sleep(300);
+  const upToError = [["notice:shown", "page:/", "dev:desktop"], ["notice:accept"], ["err:/"]];
+  sent("script errors: one key, once, without the message", upToError);
+  slowStyles = true;
+  await t.go("/");
+  for (let i = 0; i < 80 && !log.some((r) => r.body.includes("slow")); i++) await sleep(100);
+  await sleep(500);
+  slowStyles = false;
+  sent("slow page: one key, without the time", [...upToError, ["page:/", "dev:desktop"], ["slow:/"]]);
+  await v.done("error and slow page", "choice");
 
   // An address that does not exist is never sent.
   v = await visitor();
   await v.first.go("/private-words/someone?email=a@example.org");
   sent("not found: the fixed name, never the typed address", [["notice:shown", "page:/404/", "dev:desktop", "err:/404/"]]);
-  await v.done();
+  await v.done("not found");
 
   // Small screens: both answers in view and equal; the words count as shown only once scrolled to their end.
   v = await visitor({ size: [320, 480] });
@@ -380,7 +444,7 @@ if (!ON) {
   await t.run('(async () => { const w = document.querySelector("dialog[open] [role=group]"); for (let y = 0; y <= w.scrollHeight; y += 30) { w.scrollTop = y; await new Promise((r) => setTimeout(r, 30)); } })()');
   await sleep(600);
   sent("320x320: counted once the words were scrolled to their end", [["notice:shown", "page:/", "dev:phone"]]);
-  await v.done();
+  await v.done("small screens, no answer");
 }
 
 console.log(failed ? `\ntest-counts: ${failed} failed` : `\ntest-counts OK (visitor counts ${ON ? "on" : "off"})`);

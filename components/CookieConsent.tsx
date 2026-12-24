@@ -1,8 +1,8 @@
 "use client";
 
-import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
+import { Component, useEffect, useState, type ComponentType, type ReactNode } from "react";
 import type { AdsConsentProps } from "@/components/AdsConsentBanner";
-import { openCookieSettings } from "@/lib/consent-open";
+import { onBannerWanted, openCookieSettings } from "@/lib/consent-open";
 
 /**
  * Entry points for the cookie banner and the consent-gated Google Ads tag. Shop-neutral (reused on
@@ -12,21 +12,65 @@ import { openCookieSettings } from "@/lib/consent-open";
  * (SITE.googleAds.id). When it is "", the bundler drops both branches below that hold the banner, so
  * no banner code, gtag loader or consent CSS (AdsConsentBanner.module.css) is built at all.
  *
- * - <AdsConsent>: the banner, the gtag loader and the WhatsApp conversion hook, lazy-loaded.
+ * - <AdsConsent>: the banner, the gtag loader and the WhatsApp conversion hook, lazy-loaded. The page never depends
+ *   on it: if its chunk does not load, or it throws, there is no banner and the rest of the page stays as it was.
+ *   No banner is never a yes: the gtag loader is in the same chunk, and the ad click reference waits for the banner
+ *   (lib/consent-open.ts).
  * - <CookieSettingsButton>: reopens the banner so a visitor can change their mind. One in the footer
- *   of every page and one on the privacy notice. A click before the banner has loaded is kept.
+ *   of every page and one on the privacy notice. A click before the banner has loaded is kept; after a failure it
+ *   loads the banner again.
  */
-const Banner = process.env.NEXT_PUBLIC_GOOGLE_ADS_ID
-  ? lazy(() => import("@/components/AdsConsentBanner").then((m) => ({ default: m.AdsConsentBanner })))
-  : null;
+const loadBanner = process.env.NEXT_PUBLIC_GOOGLE_ADS_ID ? () => import("@/components/AdsConsentBanner").then((m) => m.AdsConsentBanner) : null;
+
+/** After a failed load: one more try by itself, this much later. Any further try is a press on "Cookie settings". */
+const RETRY_MS = 3000;
+
+/** Shows nothing instead of a part that threw, so that React does not take the whole page down with it. */
+class Contained extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
 
 export const AdsConsent: ComponentType<AdsConsentProps> = process.env.NEXT_PUBLIC_GOOGLE_ADS_ID
   ? function AdsConsent(props: AdsConsentProps) {
-      if (!Banner) return null;
+      // Not React.lazy: it throws a failed import into the page and keeps the failure for good. A new `round` starts a
+      // banner that threw afresh.
+      const [loaded, setLoaded] = useState<{ Banner: ComponentType<AdsConsentProps>; round: number } | null>(null);
+      useEffect(() => {
+        if (!loadBanner) return;
+        let gone = false;
+        let busy = false;
+        let timer: number | undefined;
+        const load = async (retry: boolean) => {
+          if (busy) return;
+          busy = true;
+          window.clearTimeout(timer);
+          try {
+            const Banner = await loadBanner();
+            if (!gone) setLoaded((was) => ({ Banner, round: (was?.round ?? 0) + 1 }));
+          } catch {
+            if (!gone && retry) timer = window.setTimeout(() => load(false), RETRY_MS);
+          }
+          busy = false;
+        };
+        load(true);
+        const off = onBannerWanted(() => load(false));
+        return () => {
+          gone = true;
+          window.clearTimeout(timer);
+          off();
+        };
+      }, []);
+      if (!loaded) return null;
       return (
-        <Suspense fallback={null}>
-          <Banner {...props} />
-        </Suspense>
+        <Contained key={loaded.round}>
+          <loaded.Banner {...props} />
+        </Contained>
       );
     }
   : function AdsConsent() {

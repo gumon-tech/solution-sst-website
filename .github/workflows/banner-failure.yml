@@ -1,0 +1,32 @@
+# The page without its cookie banner, in a real browser (scripts/test-banner-failure.mjs), on every pull request and on
+# every push to main (the deploy, pages.yml, does not wait for it). Apart from auto-merge-shop-agent.yml on purpose:
+# that workflow's rules and rights stay as they are. Nothing here can write.
+name: Banner failure
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: banner-failure-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  banner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Build
+        run: npx --no-install next build
+      # Chrome comes with the runner; the script fails if there is none.
+      - name: The page works when the cookie banner does not
+        run: node scripts/test-banner-failure.mjs

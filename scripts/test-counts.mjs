@@ -365,7 +365,13 @@ if (!ON) {
   for (const size of [[320, 480], [320, 568], [375, 667]]) {
     await t.size(size);
     await t.go(`${POLICY}#visitor-counts`);
-    const bad = await t.run(`(() => { const b = document.querySelector("#visitor-counts [data-counts-switch] button"), c = b.getBoundingClientRect(); return [c.top + 3, c.bottom - 3].every((y) => b.contains(document.elementFromPoint(c.left + c.width / 2, y))) ? "" : JSON.stringify(c); })()`);
+    // The page glides to the section: measure once it has stopped.
+    await t.run("(async () => { for (let still = 0, y = -1; still < 5; await new Promise((r) => setTimeout(r, 100))) { still = scrollY === y ? still + 1 : 0; y = scrollY; } })()");
+    const bad = await t.run(`(() => {
+      const b = document.querySelector("#visitor-counts [data-counts-switch] button"), c = b.getBoundingClientRect();
+      const over = [c.top + 3, c.bottom - 3].map((y) => document.elementFromPoint(c.left + c.width / 2, y)).find((e) => !b.contains(e));
+      return over === undefined ? "" : JSON.stringify([c, over && over.outerHTML.slice(0, 200), over && over.getBoundingClientRect()]);
+    })()`);
     check(`${POLICY}#visitor-counts ${size.join("x")}: the switch is not covered by the notice`, !bad, bad);
   }
   log = [];

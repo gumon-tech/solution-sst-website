@@ -2,7 +2,8 @@
    (SITE.googleAds.id set). Fixed, so it never moves page content. .banner is the look of both layouts,
    .modal the box over the page (a <dialog>), .bar the bar at the bottom. On phones the bar sits above the sticky
    WhatsApp bar (76px + safe area, components/StickyBar.tsx) and is capped so it never reaches the sticky
-   header (64px + border, 80px from xl). z-30 keeps the header (z-50), sticky bar (z-40), mobile menu and
+   header (64px + border, 80px from xl) and leaves room above it for the visitor counts switch its own link leads to (152px;
+   less only where that would leave no room for its words). z-30 keeps the header (z-50), sticky bar (z-40), mobile menu and
    lightbox above it. Colours are the site's tokens (tailwind.config.ts); per shop when reused. The global
    prefers-reduced-motion rule in app/globals.css switches the animation off. */
 .banner {
@@ -14,7 +15,44 @@
   box-shadow: theme("boxShadow.card");
   animation: banner-rise 320ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
-/* Near the bottom on phones, centred from md. Scrolls inside if zoomed. */
+/* Where the words do not fit, they scroll and the two answers stay in view below them. A line, a shadow under the
+   last words and an arrow say that more follows (lib/scroll-more.ts sets the two marks). The words never get less than
+   about three lines: below that (strong zoom) the whole banner scrolls. */
+.modal[open],
+.bar {
+  display: flex;
+  flex-direction: column;
+}
+.words {
+  flex: 1 1 auto;
+  min-height: 64px;
+  margin-inline: -4px;
+  padding-inline: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.words:focus-visible {
+  outline: 2px solid theme("colors.plum.mid");
+  outline-offset: -2px;
+}
+.banner[data-scrolls] .words {
+  border-bottom: 1px solid theme("colors.stone");
+}
+.banner[data-more] .words {
+  box-shadow: inset 0 -12px 10px -10px rgb(44 44 44 / 0.4);
+}
+.banner[data-more] .actions::before {
+  content: "";
+  position: absolute;
+  top: -14px;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid theme("colors.ink.DEFAULT");
+  border-bottom: 2px solid theme("colors.ink.DEFAULT");
+  transform: translateX(-50%) rotate(45deg);
+}
+/* Near the bottom on phones, centred from md. */
 .modal {
   width: calc(100% - 24px);
   max-width: 460px;
@@ -35,7 +73,8 @@
   max-width: 560px;
   padding: 10px 12px;
   bottom: calc(76px + env(safe-area-inset-bottom) + 8px);
-  max-height: calc(100dvh - 65px - 76px - env(safe-area-inset-bottom) - 16px);
+  --room: calc(100dvh - 65px - 76px - env(safe-area-inset-bottom) - 16px);
+  max-height: min(var(--room), max(152px, var(--room) - 152px));
 }
 @media (min-width: 768px) {
   .modal {
@@ -45,12 +84,12 @@
   .bar {
     bottom: 16px;
     padding: 16px;
-    max-height: calc(100dvh - 65px - 32px);
+    --room: calc(100dvh - 65px - 32px);
   }
 }
 @media (min-width: 1280px) {
   .bar {
-    max-height: calc(100dvh - 81px - 32px);
+    --room: calc(100dvh - 81px - 32px);
   }
 }
 .banner:focus {
@@ -87,6 +126,8 @@
   color: theme("colors.ink.2");
 }
 .actions {
+  position: relative;
+  flex: none;
   margin-top: 8px;
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -120,4 +161,8 @@
   .bar .actions {
     margin-top: 12px;
   }
+}
+/* Room for the arrow. */
+.banner[data-scrolls] .actions {
+  margin-top: 18px;
 }

@@ -10,6 +10,9 @@
 // - Before every request it asks again (allowed()): nothing goes out unless the notice with the current
 //   words has been on screen in this page or its Accept is stored, and never after a Reject, with the
 //   switch off, with Global Privacy Control, or where storage cannot be read. No request says "off".
+// - "On screen" means the words themselves: their first and their last line have been visible, not covered and
+//   not scrolled out of the box. A Reject given to older words holds too, until a new answer or the switch.
+// - The referring site is looked at only when the page view is about to be sent, never before.
 // - What happened before that moment is not sent later, except the view of the page the notice appeared on.
 // - One request = {"v":1,"site","keys":[1 to 5 of these]}:
 //     page:<path>  dev:phone|desktop  src:search|social|other (first page view of a visit only)
@@ -17,7 +20,7 @@
 //   A path that is not lower-case letters, digits, "-" and "/" is not sent. Not found = "/404/".
 // Built only while lib/site.ts visitorCounts is on (next.config.mjs reads it).
 
-import { CONSENT_STORAGE_KEY, canReadStorage as storageReadable, otherVersionChoice, readChoice, type Choice } from "@/lib/consent";
+import { CONSENT_STORAGE_KEY, canReadStorage as storageReadable, dropEarlierReject, earlierReject, readChoice, type Choice } from "@/lib/consent";
 
 // ---- This shop -----------------------------------------------------------------------
 /** "" = counting is switched off for this shop: nothing of it is built, and the words about it are not shown. */
@@ -30,8 +33,11 @@ const NOT_FOUND = "[data-not-found]";
 // ----------------------------------------------------------------------------------------
 
 type Entry = { path: string; waiting: boolean; failed: boolean };
-/** Why nothing is counted now; null = counting is on. "unsaved": turned off, but the browser would not keep it. */
-export type CountsOff = "signal" | "storage" | "reject" | "switch" | "unsaved" | null;
+/**
+ * Why nothing is counted now; null = counting is on. "unsaved": turned off, but the browser would not keep it.
+ * "earlier": a Reject given to another version of the notice's words, which only the visitor can end.
+ */
+export type CountsOff = "signal" | "storage" | "reject" | "switch" | "unsaved" | "earlier" | null;
 
 /** How long the visitor's off switch is honoured, like the cookie choice. */
 export const COUNTS_OFF_DAYS = 182;
@@ -53,14 +59,21 @@ let started = false;
 let noticed = false;
 /** notice:shown was counted, and its Accept is still to come. */
 let asked = false;
-let notice: { el: HTMLElement; ask: boolean } | null = null;
-/** A Reject that storage does not show under this version's key: not saved, or given in a tab with other words. */
+/** The words about counts, open but not yet seen to their end. */
+let notice: { el: HTMLElement; ask: boolean; first: boolean; last: boolean } | null = null;
+/** Rejected. Held here too, so it stands when another tab deletes the stored answer or it could not be saved; only a new Accept ends it. */
 let rejected = false;
+/** Rejected under other words, and not answered since. Held for the same reason. */
+let earlier = false;
+/** Tells this site's other open tabs what storage does not: a Reject it would not save, and counts turned back on. */
+let channel: BroadcastChannel | null = null;
 /** Turned off, but the browser would not keep it: off until the page is loaded again. */
 let offHere = false;
 let view: Entry | null = null;
-/** The kind of site this visit came from; only the first page view of a page load may send it. */
-let source: string | null = null;
+/** The page the browser loaded is still to be counted: only that one may say what kind of site the visit came from. */
+let landing = true;
+/** Accept was stored before this page opened: only then may what the browser saw earlier (page speed) be asked for. */
+let acceptedBefore = false;
 let speedWatched = false;
 let openedHidden = false;
 const listeners = new Set<() => void>();
@@ -83,9 +96,14 @@ function switchedOff(now: number = Date.now()): boolean {
 export function countsOff(): CountsOff {
   if ((navigator as { globalPrivacyControl?: boolean }).globalPrivacyControl === true) return "signal";
   if (!storageReadable()) return "storage";
-  if (rejected || readChoice() === "denied") return "reject";
+  const choice = readChoice();
+  if (choice === "denied") rejected = true;
+  // Next to an Accept of these words it is only not deleted yet (another tab is just writing).
+  if (choice !== "granted" && earlierReject()) earlier = true;
+  if (rejected) return "reject";
   if (offHere) return "unsaved";
-  return switchedOff() ? "switch" : null;
+  if (switchedOff()) return "switch";
+  return earlier ? "earlier" : null;
 }
 
 function allowed(): boolean {
@@ -114,6 +132,16 @@ function send(keys: string[]): void {
 
 // ---- what is counted --------------------------------------------------------------------
 
+/** The words are really readable: not hidden, covered or scrolled away. Their two ends may be seen one after the other. */
+function wordsSeen(n: NonNullable<typeof notice>): boolean {
+  const { top, bottom, left } = n.el.getBoundingClientRect();
+  if (bottom <= top || n.el.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) === false) return false;
+  const at = (y: number) => n.el.contains(document.elementFromPoint(left + 8, y));
+  n.first ||= at(top + 2) && at(top + 18);
+  n.last ||= at(bottom - 18) && at(bottom - 2);
+  return n.first && n.last;
+}
+
 /** Read from the referring host only. A direct visit, a reload, Back and this site itself give none. */
 function readSource(): string | null {
   try {
@@ -135,13 +163,13 @@ function flush(): void {
   if (view?.waiting && countsOff() !== null) {
     // Off when the page was opened: it stays uncounted, whatever is chosen later.
     view.waiting = false;
-    source = null;
+    landing = false;
   }
-  const n = notice;
-  notice = null;
-  if (n?.el.getClientRects().length) {
+  if (notice && wordsSeen(notice)) {
+    const { ask } = notice;
+    notice = null;
     noticed = true;
-    if (n.ask && !asked) {
+    if (ask && !asked && allowed()) {
       asked = true;
       keys.push("notice:shown");
     }
@@ -149,9 +177,10 @@ function flush(): void {
   if (view?.waiting && allowed()) {
     view.waiting = false;
     keys.push(`page:${view.path}`, `dev:${window.innerWidth < DESKTOP_PX ? "phone" : "desktop"}`);
+    const source = landing ? readSource() : null;
+    landing = false;
     if (source) keys.push(`src:${source}`);
     if (view.failed) keys.push(`err:${view.path}`);
-    source = null;
     watchSpeed(view.path);
   }
   send(keys);
@@ -168,7 +197,7 @@ function watchSpeed(path: string): void {
       send([`slow:${path}`]);
     });
     // Before a first notice nothing may be counted, so what the browser saw before it is not asked for.
-    po.observe({ type: "largest-contentful-paint", buffered: !noticed });
+    po.observe({ type: "largest-contentful-paint", buffered: acceptedBefore });
   } catch {
     // not reported by this browser
   }
@@ -206,10 +235,32 @@ function changed(): void {
   listeners.forEach((fn) => fn());
 }
 
+function say(what: "reject" | "on"): void {
+  try {
+    channel?.postMessage(what);
+  } catch {
+    // other tabs learn it when they are loaded again
+  }
+}
+
+function listen(): void {
+  try {
+    channel = new BroadcastChannel(COUNTS_OFF_KEY);
+    channel.onmessage = (e) => {
+      if (e.data === "reject") rejected = true;
+      else if (e.data === "on") earlier = false;
+      changed();
+    };
+  } catch {
+    channel = null; // not in this browser: storage events still tell the rest
+  }
+}
+
 function start(): void {
   started = true;
+  acceptedBefore = readChoice() === "granted";
+  listen();
   openedHidden = document.visibilityState !== "visible";
-  source = readSource();
   try {
     // An off switch past its days is over: delete it.
     if (!switchedOff()) window.localStorage.removeItem(COUNTS_OFF_KEY);
@@ -221,24 +272,33 @@ function start(): void {
   window.addEventListener("error", onError);
   document.addEventListener("visibilitychange", flush);
   window.addEventListener("storage", (e) => {
-    // A Reject in a tab that still shows other words stops this one too.
-    if (e.key === CONSENT_STORAGE_KEY && readChoice()) rejected = false; // the stored answer is the latest
-    else if (e.key?.startsWith(CONSENT_KEYS) && otherVersionChoice() === "denied") rejected = true;
+    // A Reject in any tab stops this one too, also in a tab that shows other words. An answer that only
+    // disappears changes nothing.
+    if (e.key?.startsWith(CONSENT_KEYS) && e.newValue?.includes('"denied"')) rejected = true;
+    else if (e.key === CONSENT_STORAGE_KEY) acceptedElsewhere();
     changed();
   });
-  // A page brought back by Back got no storage events while it was away.
+  // Closed while the page is away, so Back can still restore it at once.
+  window.addEventListener("pagehide", () => channel?.close());
+  // A page brought back by Back heard nothing while it was away: it looks again.
   window.addEventListener("pageshow", (e) => {
-    if (e.persisted && otherVersionChoice() === "denied") rejected = true;
+    if (!e.persisted) return;
+    listen();
+    acceptedElsewhere();
     changed();
   });
 }
 
-/** Every page the visit reaches. Counted now if it may be, else when the notice has appeared on it. */
+function acceptedElsewhere(): void {
+  if (readChoice() === "granted") rejected = earlier = false;
+}
+
+/** Every page the visit reaches. Counted now if it may be, else when the notice has been seen on it. */
 export function countPage(pathname: string): void {
   if (!ENDPOINT) return;
   if (!started) start();
   else {
-    source = null;
+    landing = false;
     speedWatched = true;
   }
   // The not-found page is served at whatever address was typed: never send that.
@@ -248,18 +308,40 @@ export function countPage(pathname: string): void {
   flush();
 }
 
-/** The element that carries the wording about counts is on the page. ask: the notice is asking, not reopened from Cookie settings. */
-export function noticeShown(el: HTMLElement | null, ask: boolean): void {
-  if (!ENDPOINT || !el) return;
-  notice = { el, ask };
-  flush();
+/**
+ * The notice is open and el carries its words about counts: watches until they have been seen. ask: the notice
+ * is asking, not reopened from Cookie settings. Returns the undo.
+ */
+export function noticeOpened(el: HTMLElement | null, ask: boolean): () => void {
+  if (!ENDPOINT || !el) return () => {};
+  const mine = { el, ask, first: false, last: false };
+  notice = mine;
+  const stop = () => {
+    clearInterval(timer);
+    document.removeEventListener("scroll", look, true);
+    if (notice === mine) notice = null;
+  };
+  const look = () => {
+    if (notice === mine) flush();
+    if (notice !== mine) stop();
+  };
+  // Also by the clock: an opening animation or a menu over the notice ends without any event here.
+  const timer = setInterval(look, 400);
+  document.addEventListener("scroll", look, true);
+  look();
+  return stop;
 }
 
 /** Right after the choice was written (or could not be). A Reject is never counted. */
 export function noticeAnswered(choice: Choice): void {
   if (!ENDPOINT) return;
   rejected = choice === "denied";
-  if (choice === "granted" && asked) send(["notice:accept"]);
+  earlier = false;
+  if (rejected && readChoice() !== "denied") say("reject");
+  if (choice === "granted") {
+    if (asked) send(["notice:accept"]);
+    else flush(); // answered before reading to the end: Accept covers this page view
+  }
   asked = false;
   changed();
 }
@@ -267,6 +349,12 @@ export function noticeAnswered(choice: Choice): void {
 export function setCounts(on: boolean): void {
   offHere = !on;
   if (view) view.waiting = false;
+  if (on) {
+    // The visitor's own later choice ends a Reject given to older words, for counts and nothing else.
+    earlier = false;
+    dropEarlierReject();
+    say("on");
+  }
   try {
     if (on) window.localStorage.removeItem(COUNTS_OFF_KEY);
     else {

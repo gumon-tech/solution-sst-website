@@ -25,7 +25,7 @@ export function CountsSwitch({ text, className, buttonClassName }: CountsSwitchP
     return onCountsChange(refresh);
   }, []);
 
-  const mine = off === "switch" || off === "unsaved";
+  const mine = off === "switch" || off === "unsaved" || off === "earlier";
   return (
     <div className={className} data-counts-switch="">
       <p id={id} aria-live="polite">

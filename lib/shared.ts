@@ -22,6 +22,7 @@ function countsCopy(b: Block) {
     switch: after(b, "Turned off:"),
     unsaved: after(b, "Turned off, not saved:"),
     reject: after(b, "Off by Reject:"),
+    earlier: after(b, "Off by earlier Reject:"),
     signal: after(b, "Off by browser signal:"),
     storage: after(b, "Off by blocked storage:"),
     turnOff: after(b, "Turn off button:"),

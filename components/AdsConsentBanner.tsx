@@ -16,8 +16,9 @@ import {
   type Choice,
 } from "@/lib/consent";
 import { onOpenCookieSettings } from "@/lib/consent-open";
-import { countPage, noticeAnswered, noticeShown } from "@/lib/counts";
+import { countPage, noticeAnswered, noticeOpened } from "@/lib/counts";
 import { landingUrl } from "@/lib/landing";
+import { watchScroll } from "@/lib/scroll-more";
 import { TAG_AT_END } from "@/lib/whatsapp";
 import { CountsSwitch } from "./CountsSwitch";
 import css from "./AdsConsentBanner.module.css";
@@ -161,6 +162,7 @@ export function AdsConsentBanner({ adsId, conversionLabel, conversionValue, curr
   const answered = useRef(false);
   const opener = useRef<HTMLElement | null>(null);
   const region = useRef<HTMLElement | null>(null);
+  const words = useRef<HTMLDivElement | null>(null);
   const countsWords = useRef<HTMLParagraphElement | null>(null);
   const titleId = useId();
   const bodyId = useId();
@@ -206,13 +208,18 @@ export function AdsConsentBanner({ adsId, conversionLabel, conversionValue, curr
     };
   }, [follow]);
 
-  // Visitor counts: every page the visit reaches, but only once the words about them are on screen or were accepted
+  // Where the words do not fit, they scroll and the two answers stay in view below them.
+  useEffect(() => {
+    if (open && words.current) return watchScroll(words.current);
+  }, [open, modal, reopened]);
+
+  // Visitor counts: every page the visit reaches, but only once the words about them have been seen or were accepted
   // before (lib/counts.ts decides, every time).
   useEffect(() => {
     if (process.env.NEXT_PUBLIC_COUNTS_ENDPOINT) countPage(pathname);
   }, [pathname]);
   useEffect(() => {
-    if (process.env.NEXT_PUBLIC_COUNTS_ENDPOINT && open) noticeShown(countsWords.current, !reopened);
+    if (process.env.NEXT_PUBLIC_COUNTS_ENDPOINT && open) return noticeOpened(countsWords.current, !reopened);
   }, [open, modal, reopened]);
 
   // Once closed, focus goes back to the control that opened it (not before: the page is inert under the box).
@@ -343,26 +350,28 @@ export function AdsConsentBanner({ adsId, conversionLabel, conversionValue, curr
   if (!open) return null;
   const content = (
     <>
-      <p id={titleId} className={css.title}>
-        {text.title}
-      </p>
-      <div id={bodyId}>
-        <p className={css.body}>
-          {text.body}{" "}
-          <Link href={text.privacyHref} className={linkClassName}>
-            {text.privacyLabel}
-          </Link>
+      <div ref={words} role="group" aria-labelledby={titleId} className={css.words}>
+        <p id={titleId} className={css.title}>
+          {text.title}
         </p>
-        {text.counts && (
-          <p ref={countsWords} className={css.body}>
-            {text.counts.body}{" "}
-            <Link href={text.counts.linkHref} className={linkClassName}>
-              {text.counts.linkLabel}
+        <div id={bodyId}>
+          <p className={css.body}>
+            {text.body}{" "}
+            <Link href={text.privacyHref} className={linkClassName}>
+              {text.privacyLabel}
             </Link>
           </p>
-        )}
+          {text.counts && (
+            <p ref={countsWords} className={css.body}>
+              {text.counts.body}{" "}
+              <Link href={text.counts.linkHref} className={linkClassName}>
+                {text.counts.linkLabel}
+              </Link>
+            </p>
+          )}
+        </div>
+        {reopened && current && <p className={css.now}>{current === "granted" ? text.nowAccepted : text.nowRejected}</p>}
       </div>
-      {reopened && current && <p className={css.now}>{current === "granted" ? text.nowAccepted : text.nowRejected}</p>}
       <div className={css.actions}>
         <button type="button" className={`${acceptClassName} ${css.choice}`} onClick={() => choose("granted")}>
           {text.accept}

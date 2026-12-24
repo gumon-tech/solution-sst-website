@@ -87,6 +87,7 @@ Name and state are shown together: "Visitor counts: on."
 - Turned off: off. You turned them off in this browser.
 - Turned off, not saved: off until you reload or close this page. Your browser did not save this choice.
 - Off by Reject: off, because you chose Reject in Cookie settings.
+- Off by earlier Reject: off, because you chose Reject under another version of our cookie notice.
 - Off by browser signal: off, because your browser sends the Global Privacy Control signal.
 - Off by blocked storage: off, because your browser blocks this website's storage.
 - Turn off button: Turn off visitor counts

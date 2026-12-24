@@ -102,6 +102,30 @@ export function otherVersionChoice(now: number = Date.now()): Choice | null {
   return found;
 }
 
+/**
+ * A Reject given to another version of the words, within its days. It is not this version's choice, so the
+ * notice asks again, but nothing is counted (lib/counts.ts) until there is a new answer.
+ */
+export function earlierReject(now: number = Date.now()): boolean {
+  return otherKeys().some((k) => readStored(now, k)?.choice === "denied");
+}
+
+/** The visitor turned counts back on without answering the notice: that Reject is over. */
+export function dropEarlierReject(): void {
+  otherKeys()
+    .filter((k) => readStored(Date.now(), k)?.choice === "denied")
+    .forEach((k) => window.localStorage.removeItem(k));
+}
+
+/** Every key that holds a choice under another version of the words. Empty if storage is blocked. */
+function otherKeys(): string[] {
+  try {
+    return Object.keys(window.localStorage).filter((k) => k.startsWith("ads-consent:") && k !== CONSENT_STORAGE_KEY);
+  } catch {
+    return [];
+  }
+}
+
 /** false where this browser blocks localStorage: no choice can ever be read back, so nothing may insist on one. */
 export function canReadStorage(): boolean {
   try {
@@ -125,25 +149,18 @@ export function writeChoice(choice: Choice): boolean {
       // storage blocked: nothing stored
     }
   }
-  if (process.env.NEXT_PUBLIC_CLICK_REF_ENDPOINT) choiceWritten();
-  return readChoice() === choice;
+  const saved = readChoice() === choice;
+  if (process.env.NEXT_PUBLIC_CLICK_REF_ENDPOINT) choiceWritten(choice === "denied" && !saved);
+  return saved;
 }
 
 // ---- ad click reference (lib/clickref.ts) ------------------------------------------
 // Built only while NEXT_PUBLIC_CLICK_REF_ENDPOINT is set; otherwise the call above is dropped at build time.
 
-/** Deletes choices stored under any other ads-consent:* key (older text versions), then tells lib/clickref.ts. */
-function choiceWritten(): void {
-  try {
-    const store = window.localStorage;
-    const old: string[] = [];
-    for (let i = 0; i < store.length; i++) {
-      const k = store.key(i);
-      if (k && k.startsWith("ads-consent:") && k !== CONSENT_STORAGE_KEY) old.push(k);
-    }
-    old.forEach((k) => store.removeItem(k));
-  } catch {
-    // storage blocked: nothing to delete
+/** Deletes choices stored under any other ads-consent:* key (older text versions; keepReject: but not a Reject), then tells lib/clickref.ts. */
+function choiceWritten(keepReject: boolean): void {
+  for (const k of otherKeys()) {
+    if (!keepReject || readStored(Date.now(), k)?.choice !== "denied") window.localStorage.removeItem(k);
   }
   try {
     // "ads-consent:change" on window, so lib/clickref.ts follows Accept and Reject in this page at once.

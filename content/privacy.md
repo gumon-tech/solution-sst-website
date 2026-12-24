@@ -80,6 +80,8 @@ Gumon Technology runs the receiving system for us. As with any request over the 
 
 You can object at any time: turn visitor counts off at the top of this section or at the bottom of every page, or choose Reject in Cookie settings. If your browser sends the Global Privacy Control signal, we treat that as an objection too and count nothing. Counting stores nothing on your device. If you turn it off, your browser keeps one entry in its local storage, under the name counts-off, with the time you did so. We honour it for 182 days, even if you click Accept later; after that, counting is on again unless you turn it off again. The switch works for this browser only.
 
+If you chose Reject under an earlier version of our cookie notice, we ask you again, but we count nothing until you click Accept or turn visitor counts on yourself. For that, we use your earlier choice, which your browser keeps in its local storage with the time you made it, for up to 182 days after you made it. It is deleted when you answer the new notice or turn visitor counts on.
+
 {{/if}}
 
 ## When you message us on WhatsApp

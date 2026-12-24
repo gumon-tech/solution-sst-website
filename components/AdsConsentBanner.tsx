@@ -195,6 +195,8 @@ export function AdsConsentBanner({ adsId, conversionLabel, conversionValue, curr
     return () => {
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("pageshow", onPageShow);
+      // The banner leaves the page only if it crashed: without it an Accept cannot be taken back, so the tag stops too.
+      deny(false);
     };
   }, [follow]);
 

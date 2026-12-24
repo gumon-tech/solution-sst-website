@@ -108,9 +108,9 @@ process.on("exit", () => {
 });
 for (const s of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(s, () => process.exit(1));
 setTimeout(() => {
-  console.error("test-counts: gave up after 4 minutes");
+  console.error("test-counts: gave up after 7 minutes");
   process.exit(1);
-}, 240_000).unref();
+}, 420_000).unref();
 const wsUrl = await new Promise((ok, no) => {
   let err = "";
   chrome.stderr.on("data", (d) => {
@@ -138,7 +138,7 @@ const cdp = (method, params = {}, sessionId) =>
     ws.send(JSON.stringify({ id: lastId, method, params, sessionId }));
   });
 
-/** A new visitor: own storage. opts: store (localStorage before the first page), gpc, css, size [w, h], clock (the date it is). */
+/** A new visitor: own storage. opts: store (localStorage before the first page), script (runs before every page), gpc, css, size [w, h], clock (the date it is). */
 async function visitor(opts = {}) {
   log = [];
   const { browserContextId } = await cdp("Target.createBrowserContext");
@@ -167,6 +167,7 @@ async function visitor(opts = {}) {
       Object.defineProperty(Document.prototype, "referrer", { configurable: true, get() { window.__referrerReads++; return d.get.call(this); } });
       window.addEventListener("click", (e) => { const a = e.target.closest?.("a[href]"); if (a && a.origin !== location.origin) e.preventDefault(); });
       ${opts.clock ? `{ const now = Date.now, off = ${opts.clock} - now(); Date.now = () => now() + off; }` : ""}
+      ${opts.script ?? ""}
       ${opts.gpc ? 'Object.defineProperty(Navigator.prototype, "globalPrivacyControl", { get: () => true });' : ""}
       if (${JSON.stringify(opts.css ?? "")}) document.addEventListener("DOMContentLoaded", () => { const s = document.createElement("style"); s.textContent = ${JSON.stringify(opts.css ?? "")}; document.head.append(s); });
       if (location.origin === ${JSON.stringify(BASE)} && !localStorage.getItem("test-seeded")) { localStorage.setItem("test-seeded", "1"); for (const [k, v] of Object.entries(${JSON.stringify(opts.store ?? {})})) localStorage.setItem(k, v); }
@@ -174,12 +175,12 @@ async function visitor(opts = {}) {
     return {
       run,
       size,
-      async go(url, referrer) {
+      async go(url, referrer, ready) {
         // Leaves the page first, so an address that differs only after # is loaded anew too.
         await cdp("Page.navigate", { url: "about:blank" }, sessionId);
         await cdp("Page.navigate", { url: BASE + url, referrer, referrerPolicy: "unsafeUrl" }, sessionId);
         // The switch names its state only once the page's scripts run: nothing below passes on a dead page.
-        await until(ON ? '/: o(n|ff)/.test(document.querySelector("footer [data-counts-switch]")?.innerText)' : 'document.readyState === "complete" && !!document.querySelector("footer")', `${url} to be ready`);
+        await until(ready ?? (ON ? '/: o(n|ff)/.test(document.querySelector("footer [data-counts-switch]")?.innerText)' : 'document.readyState === "complete" && !!document.querySelector("footer")'), `${url} to be ready`);
         await sleep(1200);
       },
       async press(label) {
@@ -395,6 +396,49 @@ if (!ON) {
   slowStyles = false;
   sent("slow page: one key, without the time", [...upToError, ["page:/", "dev:desktop"], ["slow:/"]]);
   await v.done("error and slow page", "choice");
+
+  // The notice crashes: nothing is counted without it, and what the visitor turned off stays off.
+  const CRASH = `{ const p = HTMLDialogElement.prototype, show = p.showModal; Object.defineProperty(p, "showModal", { configurable: true, get() { if (window.__crash) { window.__crashed = true; throw new Error("test"); } return show; } }); }`;
+  for (const [name, store, left] of [["first visit", {}, []], ["Reject under older words", { [OLD_KEY]: choice("denied", 100) }, ["old"]], ["switched off", { [OFF_KEY]: String(Date.now()) }, ["off"]]]) {
+    v = await visitor({ store, script: `window.__crash = true; ${CRASH}` });
+    t = v.first;
+    await t.go("/", REF, "window.__crashed");
+    await t.link(WA);
+    sent(`notice crashed, ${name}: nothing is sent`, []);
+    await stored(t, `notice crashed, ${name}`, left);
+    await t.run("window.__crash = false");
+    await t.press("Cookie settings");
+    await sleep(800);
+    await t.link(WA);
+    sent(`notice crashed, ${name}, then started again: ${left.length ? "still nothing" : "counted once its words were seen"}`, left.length ? [] : [["page:/", "dev:desktop", "src:search"], ["btn:whatsapp@/"]]);
+    if (left.length) check(`notice crashed, ${name}: the switch is still off`, /: off/.test(await t.state()), await t.state());
+    await v.done(`notice crashed, ${name}, then started again`, ...left);
+  }
+  v = await visitor({ script: CRASH });
+  t = v.first;
+  await t.go("/");
+  await t.press("Accept");
+  await t.run("window.__crash = true");
+  await t.press("Cookie settings");
+  await t.link(WA);
+  await t.link("tel:");
+  check("notice crashed after Accept: it did crash", await t.run("window.__crashed === true"));
+  sent("notice crashed after Accept: nothing more is sent", [["notice:shown", "page:/", "dev:desktop"], ["notice:accept"]]);
+  await t.run("window.__crash = false");
+  await t.press("Cookie settings");
+  await t.press("Accept");
+  await t.link(WA);
+  const again = [["notice:shown", "page:/", "dev:desktop"], ["notice:accept"], ["btn:whatsapp@/"]];
+  sent("notice started again after Accept: only what comes next, no second page view", again);
+  await t.run("window.__crash = true");
+  await t.press("Cookie settings");
+  await t.press("Turn off visitor counts");
+  await t.run("window.__crash = false");
+  await t.press("Cookie settings");
+  await t.press("Accept");
+  await t.link(WA);
+  sent("switched off while the notice was gone: off also once it runs again", again);
+  await v.done("switched off while the notice was gone", "choice", "off");
 
   // An address that does not exist is never sent.
   v = await visitor();

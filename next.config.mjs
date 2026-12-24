@@ -53,6 +53,12 @@ const nextConfig = {
   distDir: process.env.NEXT_DIST_DIR || ".next",
   trailingSlash: true,
   images: { unoptimized: true },
+  // webpack gives a script file two minutes, then reports it as failed and React replaces the page with an error. A page
+  // that is missing a startup file stays as it is instead (lib/keep-page.ts), so: no limit (the longest a timer takes).
+  webpack(config, { isServer }) {
+    if (!isServer) config.output.chunkLoadTimeout = 2 ** 31 - 1;
+    return config;
+  },
   env: {
     NEXT_PUBLIC_GOOGLE_ADS_ID: adsId,
     NEXT_PUBLIC_CLICK_REF_ENDPOINT: clickEndpoint,

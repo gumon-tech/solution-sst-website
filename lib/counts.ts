@@ -10,6 +10,7 @@
 // - Before every request it asks again (allowed()): nothing goes out unless the notice with the current
 //   words has been on screen in this page or its Accept is stored, and never after a Reject, with the
 //   switch off, with Global Privacy Control, or where storage cannot be read. No request says "off".
+// - Without a running cookie notice (it did not load, or it crashed) nothing goes out: nobody could Reject.
 // - "On screen" means the words themselves: their first and their last line have been visible, not covered and
 //   not scrolled out of the box. A Reject given to older words holds too, until a new answer or the switch.
 // - The referring site is looked at only when the page view is about to be sent, never before.
@@ -21,6 +22,7 @@
 // Built only while lib/site.ts visitorCounts is on (next.config.mjs reads it).
 
 import { CONSENT_STORAGE_KEY, canReadStorage as storageReadable, dropEarlierReject, earlierReject, readChoice, type Choice } from "@/lib/consent";
+import { bannerRuns, whenBannerRuns } from "@/lib/consent-open";
 
 // ---- This shop -----------------------------------------------------------------------
 /** "" = counting is switched off for this shop: nothing of it is built, and the words about it are not shown. */
@@ -70,6 +72,8 @@ let channel: BroadcastChannel | null = null;
 /** Turned off, but the browser would not keep it: off until the page is loaded again. */
 let offHere = false;
 let view: Entry | null = null;
+/** The address view stands for. */
+let pageAt: string | null = null;
 /** The page the browser loaded is still to be counted: only that one may say what kind of site the visit came from. */
 let landing = true;
 /** Accept was stored before this page opened: only then may what the browser saw earlier (page speed) be asked for. */
@@ -107,7 +111,7 @@ export function countsOff(): CountsOff {
 }
 
 function allowed(): boolean {
-  return ENDPOINT !== "" && countsOff() === null && (noticed || readChoice() === "granted");
+  return ENDPOINT !== "" && bannerRuns() && countsOff() === null && (noticed || readChoice() === "granted");
 }
 
 /** Never delays anything, never retries, ignores the answer. cors mode: with no-cors the browser would send Origin "null". */
@@ -159,6 +163,8 @@ function readSource(): string | null {
 function flush(): void {
   // A tab opened in the background has shown nothing yet.
   if (document.visibilityState !== "visible") return;
+  // Called again when the notice starts to run.
+  if (!bannerRuns()) return;
   const keys: string[] = [];
   if (view?.waiting && countsOff() !== null) {
     // Off when the page was opened: it stays uncounted, whatever is chosen later.
@@ -271,6 +277,7 @@ function start(): void {
   document.addEventListener("auxclick", onPress, true);
   window.addEventListener("error", onError);
   document.addEventListener("visibilitychange", flush);
+  whenBannerRuns(flush);
   window.addEventListener("storage", (e) => {
     // A Reject in any tab stops this one too, also in a tab that shows other words. An answer that only
     // disappears changes nothing.
@@ -295,7 +302,9 @@ function acceptedElsewhere(): void {
 
 /** Every page the visit reaches. Counted now if it may be, else when the notice has been seen on it. */
 export function countPage(pathname: string): void {
-  if (!ENDPOINT) return;
+  // The same page again: the notice was started afresh after a crash. That is no new page view.
+  if (!ENDPOINT || pathname === pageAt) return;
+  pageAt = pathname;
   if (!started) start();
   else {
     landing = false;

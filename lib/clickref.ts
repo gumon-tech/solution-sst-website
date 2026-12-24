@@ -21,6 +21,7 @@
 
 import { CLICK_ID, KINDS, forgetClick, isClickStoreKey, isTooOld, peekClick, recallClick, rememberClick, type AdClick } from "@/lib/clickstore";
 import { CONSENT_STORAGE_KEY, otherVersionChoice, readChoice, readChoiceTime } from "@/lib/consent";
+import { bannerRuns } from "@/lib/consent-open";
 import { landingUrl } from "@/lib/landing";
 
 export interface ClickRefConfig {
@@ -67,10 +68,11 @@ export async function deriveCode(site: string, kind: string, id: string): Promis
 /**
  * Consent holds while the stored choice is Accept: the same test the banner uses to load the tag
  * (components/AdsConsentBanner.tsx), so lib/consent.ts needs no change. An Accept that could not be saved
- * loads nothing there and counts as no consent here. Read fresh every time it matters.
+ * loads nothing there and counts as no consent here. Nor does an Accept count while no banner runs (it crashed):
+ * then it could not be taken back. Read fresh every time it matters.
  */
 function consented(): boolean {
-  return readChoice() === "granted";
+  return bannerRuns() && readChoice() === "granted";
 }
 
 let cfg: ClickRefConfig | null = null;
@@ -148,8 +150,9 @@ function setCode(next: string | null): void {
 function update(): void {
   if (!cfg) return;
   const held = consented();
-  // Not while an Accept given to other words stands: this tab is out of date, and the click is that Accept's to keep.
-  if (!held && otherVersionChoice() !== "granted") forgetClick();
+  // Not while an Accept stands. One given to other words: this tab is out of date, and the click is that Accept's to
+  // keep. One given to these words: only the banner is missing here.
+  if (!held && readChoice() !== "granted" && otherVersionChoice() !== "granted") forgetClick();
   setClick(held ? resolveClick(cfg) : null);
 }
 

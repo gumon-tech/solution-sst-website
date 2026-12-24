@@ -218,7 +218,13 @@ export function grant(adsId: string, landingUrl?: string): void {
   const s = document.createElement("script");
   s.async = true;
   s.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(adsId)}`;
-  document.head.appendChild(s);
+  try {
+    document.head.appendChild(s);
+  } catch (e) {
+    // No tag: consent does not stay granted by a half-done start.
+    deny(false);
+    throw e;
+  }
 }
 
 /** Reject or withdraw: consent back to denied (if the tag ever started here), no more events, delete the Ads cookies (unless clear is false). */

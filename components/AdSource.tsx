@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 import { hasStoredClick } from "@/lib/clickstore";
+import { whenBannerRuns } from "@/lib/consent-open";
 import { landingUrl } from "@/lib/landing";
 import { TAG, TAG_AT_END } from "@/lib/whatsapp";
 
@@ -19,7 +20,8 @@ import { TAG, TAG_AT_END } from "@/lib/whatsapp";
  * Ad click reference (lib/site.ts googleAds.clickEndpoint set; every branch on NEXT_PUBLIC_CLICK_REF_ENDPOINT
  * below is dropped from the build while it is ""): gbraid and wbraid also count as an ad visit, each button's
  * own tag is kept in data-wa-tag, and lib/clickref.ts adds the code after Accept. It is loaded on an ad visit, and
- * on any other visit while this browser keeps an earlier ad click (lib/clickstore.ts, stored only after Accept).
+ * on any other visit while this browser keeps an earlier ad click (lib/clickstore.ts, stored only after Accept). It
+ * waits for the cookie banner: where that did not load, nobody could take an Accept back, so no click is stored or sent.
  */
 let fromAd: boolean | null = null;
 
@@ -87,7 +89,8 @@ export function AdSource() {
     const adVisit = visitFromAd();
     if (adVisit) retagAll();
     if (process.env.NEXT_PUBLIC_CLICK_REF_ENDPOINT) {
-      if (adVisit || hasStoredClick()) {
+      return whenBannerRuns(() => {
+        if (!adVisit && !hasStoredClick()) return;
         // After the [web-AD] rewrite above, so the code is added to it. On other visits clickref does all the rewriting.
         import("@/lib/clickref")
           .then((m) =>
@@ -101,7 +104,7 @@ export function AdSource() {
             }),
           )
           .catch(() => {});
-      }
+      });
     }
   }, [pathname]);
 

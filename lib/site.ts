@@ -92,6 +92,16 @@ export const SITE = {
     clickLogRetention: "separately, its server security logs, which include IP address and browser type, are kept for up to 13 months, including backup copies" as string,
   },
 
+  /** THE ONE PLACE for the date on the privacy notice. Before merging, set it to the London day the change goes live. */
+  privacyUpdated: "25 December 2026",
+  /** Shown in the footer legal line. */
+  builtBy: "Gumon Technology",
+  /** builtBy in the footer links here. */
+  builtByUrl: "https://gumon.io",
+} as const;
+
+/** Apart from SITE: code in the browser that needs the shop's name or number (components/ErrorFallback.tsx) must not carry the counting address. */
+export const COUNTS = {
   /**
    * Visitor counts (lib/counts.ts): daily totals, no ID, only to improve this website, never for ads, so kept apart
    * from googleAds. on: false (or endpoint "") = off: nothing of it is built and the words about it leave the banner,
@@ -106,13 +116,6 @@ export const SITE = {
     /** For the privacy notice; the receiving system deletes the totals after this. */
     keepMonths: 24,
   },
-
-  /** THE ONE PLACE for the date on the privacy notice. Before merging, set it to the London day the change goes live. */
-  privacyUpdated: "25 December 2026",
-  /** Shown in the footer legal line. */
-  builtBy: "Gumon Technology",
-  /** builtBy in the footer links here. */
-  builtByUrl: "https://gumon.io",
 } as const;
 
 export const DEPOSIT_LABEL = `£${SITE.depositGbp}`;

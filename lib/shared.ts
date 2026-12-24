@@ -1,6 +1,6 @@
 // Pulls the header, footer, sticky bar and closing band copy out of content/_shared.md.
 import { fill, loadDoc, section, type Block } from "@/lib/content";
-import { SITE } from "@/lib/site";
+import { COUNTS, SITE } from "@/lib/site";
 
 function after(block: Block, prefix: string): string {
   const stripped = block.lines.map((l) => l.replace(/^-\s+/, ""));
@@ -57,7 +57,7 @@ export function sharedCopy() {
   const footer = section(doc, "footer");
   // Only needed (and only required to exist) while the Google Ads tag is configured.
   const cookie = SITE.googleAds.id ? section(doc, "cookie-banner") : null;
-  const countsOn = SITE.visitorCounts.on && SITE.visitorCounts.endpoint !== "";
+  const countsOn = COUNTS.visitorCounts.on && COUNTS.visitorCounts.endpoint !== "";
 
   const nav: NavItem[] = after(header, "Nav:")
     .split(" · ")
@@ -107,7 +107,7 @@ export function sharedCopy() {
     },
     /** Words for the cookie banner and Cookie settings (components/CookieConsent.tsx); null while SITE.googleAds.id is empty. */
     cookies: cookie ? cookieCopy(cookie, countsOn) : null,
-    /** Words for the visitor counts switch; null while SITE.visitorCounts is off. */
+    /** Words for the visitor counts switch; null while COUNTS.visitorCounts is off. */
     counts: countsOn ? countsCopy(section(doc, "visitor-counts")) : null,
   };
 }

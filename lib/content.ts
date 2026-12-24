@@ -7,7 +7,7 @@
 // keeps the markdown, so with every value null the site is the markdown alone.
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { DEPOSIT_LABEL, SITE, hoursSentence } from "@/lib/site";
+import { DEPOSIT_LABEL, COUNTS, SITE, hoursSentence } from "@/lib/site";
 import { closuresForBuild } from "@/lib/closures-data";
 import { closuresLine } from "@/lib/hours-text";
 import { menuCheckedDate } from "@/lib/services";
@@ -228,13 +228,13 @@ function applyShopText(relPath: string, doc: Doc): void {
  * google_ads: SITE.googleAds.id is set (the Google Ads tag and cookie banner are on).
  * click_ref: google_ads and SITE.googleAds.clickEndpoint is set (the ad click reference is on, lib/clickref.ts).
  * google_ads_only: google_ads without click_ref.
- * visitor_counts: SITE.visitorCounts is on (lib/counts.ts).
+ * visitor_counts: COUNTS.visitorCounts is on (lib/counts.ts).
  */
 const CONDITIONS: Record<string, () => boolean> = {
   google_ads: () => SITE.googleAds.id !== "",
   click_ref: () => SITE.googleAds.id !== "" && SITE.googleAds.clickEndpoint !== "",
   google_ads_only: () => SITE.googleAds.id !== "" && SITE.googleAds.clickEndpoint === "",
-  visitor_counts: () => SITE.visitorCounts.on && SITE.visitorCounts.endpoint !== "",
+  visitor_counts: () => COUNTS.visitorCounts.on && COUNTS.visitorCounts.endpoint !== "",
 };
 
 function condition(relPath: string, name: string): boolean {
@@ -401,7 +401,7 @@ function resolve(key: string, ctx: Ctx): string {
     case "click_log_retention":
       return SITE.googleAds.clickLogRetention;
     case "counts_keep_months":
-      return String(SITE.visitorCounts.keepMonths);
+      return String(COUNTS.visitorCounts.keepMonths);
     case "menu_checked_date":
       return menuCheckedDate();
     case "year":

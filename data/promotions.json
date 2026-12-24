@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-22T13:00:43Z",
+  "updated_at": "2026-12-24T19:22:44Z",
   "promotions": [
     {
       "code": "P-BQTK",
@@ -185,6 +185,21 @@
       "starts": "2026-12-19",
       "ends": "2027-03-31",
       "ends_label": "Wednesday 31 March 2027",
+      "status": "live"
+    },
+    {
+      "code": "P-53VX",
+      "title": "Gift vouchers: buy 3, get 50% off the 4th",
+      "eyebrow": "Special offer",
+      "detail": "Gift vouchers: buy 3, get 50% off the 4th.",
+      "points": [],
+      "offer": "Mention this offer on WhatsApp or when you arrive",
+      "message": "Hi Sri Siam Thai Therapy & Wellness, I'd like to book with your offer: Gift vouchers: buy 3, get 50% off the 4th.",
+      "image": null,
+      "illustrative": false,
+      "starts": "2026-12-24",
+      "ends": "2027-01-05",
+      "ends_label": "Tuesday 5 January 2027",
       "status": "live"
     }
   ]

@@ -86,13 +86,13 @@ const ws = new WebSocket(
 await new Promise((ok) => ws.addEventListener("open", ok));
 const calls = new Map();
 let lastId = 0;
-let sent = []; // requests of the page to any other host
+let sent = []; // requests of the page to any other host, apart from anonymous visit totals, which do not hang on Accept
 ws.addEventListener("message", ({ data }) => {
   const m = JSON.parse(data);
   if (m.method === "Network.requestWillBeSent") {
     const { method, url } = m.params.request;
     if (url === BASE + broken?.file) asked++;
-    else if (/^https?:/.test(url) && !url.startsWith(BASE)) sent.push(`${method} ${url}`);
+    else if (/^https?:/.test(url) && !url.startsWith(BASE) && !url.endsWith("/m/count")) sent.push(`${method} ${url}`);
   }
   const c = calls.get(m.id);
   if (!c) return;

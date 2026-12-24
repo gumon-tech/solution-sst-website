@@ -86,13 +86,14 @@ const ws = new WebSocket(
 await new Promise((ok) => ws.addEventListener("open", ok));
 const calls = new Map();
 let lastId = 0;
-let sent = []; // requests of the page to any other host, apart from anonymous visit totals, which do not hang on Accept
+let sent = []; // requests of the page to any other host, apart from
+let counted = []; // visitor counts (lib/counts.ts): they do not hang on Accept, but none may go out without a banner
 ws.addEventListener("message", ({ data }) => {
   const m = JSON.parse(data);
   if (m.method === "Network.requestWillBeSent") {
     const { method, url } = m.params.request;
     if (url === BASE + broken?.file) asked++;
-    else if (/^https?:/.test(url) && !url.startsWith(BASE) && !url.endsWith("/m/count")) sent.push(`${method} ${url}`);
+    else if (/^https?:/.test(url) && !url.startsWith(BASE)) (url.endsWith("/m/count") ? counted : sent).push(`${method} ${url}`);
   }
   const c = calls.get(m.id);
   if (!c) return;
@@ -109,6 +110,7 @@ const cdp = (method, params = {}, sessionId) =>
 /** A new visitor on the home page from an ad. accepted: an Accept to the current words is stored. script: runs before the page. */
 async function visitor({ accepted = false, script = "" } = {}) {
   sent = [];
+  counted = [];
   asked = 0;
   const { browserContextId } = await cdp("Target.createBrowserContext");
   const { targetId } = await cdp("Target.createTarget", { url: "about:blank", browserContextId });
@@ -198,7 +200,7 @@ async function whole(name, { accepted = false } = {}) {
   check(`${name}: heading, menu, phone and WhatsApp links as always`, JSON.stringify(now) === JSON.stringify(normal), now);
   const pressed = (await v.press(WHATSAPP)) && (await v.run("window.__pressed.at(-1)"));
   check(`${name}: a WhatsApp link can be pressed`, pressed === (await v.run(`document.querySelector('${WHATSAPP}')?.href ?? ""`)) && normal.whatsApp.includes(pressed), pressed);
-  check(`${name}: nothing sent, no consent or ad click stored`, !sent.length && (await v.stored()).join() === (accepted ? KEY : ""), [sent, await v.stored()]);
+  check(`${name}: nothing sent or counted, no consent or ad click stored`, !sent.length && !counted.length && (await v.stored()).join() === (accepted ? KEY : ""), [sent, counted, await v.stored()]);
 }
 
 // ---- the banner does not load --------------------------------------------------------------------------------
@@ -263,10 +265,11 @@ await v.until(() => sent.some(isTag));
 await v.until(`/\\[web-AD-\\w{8}\\]/.test(decodeURIComponent(document.querySelector('${WHATSAPP}').href))`);
 await v.press(SETTINGS);
 check("crashed after Accept: it did crash", await v.run("window.__crashed === true"));
+counted = [];
 await v.press(WHATSAPP);
 const after = await v.page();
 check("crashed after Accept: the page stays and the pressed link has no ad click code", !after.error && after.heading === normal.heading && normal.whatsApp.includes(await v.run("window.__pressed.at(-1)")), after);
-check("crashed after Accept: no ad click sent, Google told no", !sent.some(isClick) && (await v.lastConsent()) === "denied", [sent, await v.lastConsent()]);
+check("crashed after Accept: no ad click or count sent, Google told no", !counted.length && !sent.some(isClick) && (await v.lastConsent()) === "denied", [sent, await v.lastConsent()]);
 await v.end();
 
 // Its first effect throws after it has granted consent, or while it adds the Google tag: consent goes back to denied.
@@ -280,7 +283,7 @@ for (const [name, script] of [
   await v.press(WHATSAPP);
   const now = await v.page();
   check(`crashed ${name}: the page stays, the pressed link has no ad click code`, !now.error && now.heading === normal.heading && normal.whatsApp.includes(await v.run("window.__pressed.at(-1)")), now);
-  check(`crashed ${name}: Google told no, no conversion waiting, no ad click sent`, !sent.some(isClick) && (await v.run("window.__crashed")) && (await v.lastConsent()) === "denied" && !(await v.run(`[...window.dataLayer].some((d) => d[0] === "event")`)), [sent, await v.lastConsent()]);
+  check(`crashed ${name}: Google told no, no conversion waiting, no ad click or count sent`, !counted.length && !sent.some(isClick) && (await v.run("window.__crashed")) && (await v.lastConsent()) === "denied" && !(await v.run(`[...window.dataLayer].some((d) => d[0] === "event")`)), [sent, await v.lastConsent()]);
   await v.end();
 }
 

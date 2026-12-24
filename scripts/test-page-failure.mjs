@@ -91,11 +91,12 @@ const ws = new WebSocket(
 await new Promise((ok) => ws.addEventListener("open", ok));
 const calls = new Map();
 let lastId = 0;
-let sent = []; // requests of the page to any other host
+let sent = []; // requests of the page to any other host, apart from
+let counted = []; // visitor counts (lib/counts.ts): none may go out from a page that does not run
 let opened = []; // links to other places that the browser really followed
 ws.addEventListener("message", ({ data }) => {
   const m = JSON.parse(data);
-  if (m.method === "Network.requestWillBeSent" && /^https?:/.test(m.params.request.url) && !m.params.request.url.startsWith(BASE)) sent.push(`${m.params.request.method} ${m.params.request.url}`);
+  if (m.method === "Network.requestWillBeSent" && /^https?:/.test(m.params.request.url) && !m.params.request.url.startsWith(BASE)) (m.params.request.url.endsWith("/m/count") ? counted : sent).push(`${m.params.request.method} ${m.params.request.url}`);
   if (m.method === "Page.windowOpen" || (m.method === "Page.frameRequestedNavigation" && !m.params.url.startsWith(BASE))) opened.push(m.params.url);
   const c = calls.get(m.id);
   if (!c) return;
@@ -115,6 +116,7 @@ const WORKS = `Object.keys(document.querySelector("footer") ?? {}).some((k) => k
 /** A new visitor. script: runs before every page. */
 async function visitor(url, { script = "", size = [1280, 900], phoneNet = false } = {}) {
   sent = [];
+  counted = [];
   asked = [];
   queries = [];
   opened = [];
@@ -196,7 +198,7 @@ async function fallback(v, name, { layout }) {
   const links = await v.run(`[...document.querySelectorAll('${FALLBACK} a')].map((a) => decodeURIComponent(a.href))`);
   check(`${name}: WhatsApp and phone as the shop has set them`, links.length === normal.kinds.length && links.every((l, i) => (normal.kinds[i] === "wa" ? l.endsWith(` [web-${FALLBACK_TAG}]`) && l.split("?")[0] === normal.number : /^tel:\+?\d+$/.test(l))) && !/null|undefined/.test(await v.run(`document.querySelector('${FALLBACK}').innerText`)), links);
   if (normal.kinds.includes("wa")) check(`${name}: WhatsApp can be pressed`, (await v.press(`${FALLBACK} a[href^="https://wa.me/"]`)) && opened.some((u) => u.startsWith("https://wa.me/")));
-  check(`${name}: nothing sent or stored`, !sent.length && !p.stored.length, [sent, p.stored]);
+  check(`${name}: nothing sent or stored`, !counted.length && !sent.length && !p.stored.length, [sent, p.stored]);
 }
 
 // ---- everything works ------------------------------------------------------------------------------------
@@ -228,7 +230,7 @@ for (const file of startup("")) {
   if (normal.whatsApp && !(await v.run(`!!document.querySelector("dialog[open]")`))) check(`${name}: WhatsApp can be pressed`, (await v.press('a[href^="https://wa.me/"]')) && opened.some((u) => u.startsWith("https://wa.me/")));
   // Safari answers the same address from its memory, a "not found" too.
   check(`${name}: the second try has another address`, new Set(queries.filter((_, i) => asked[i] === file)).size === 2);
-  check(`${name}: asked for twice, no more; nothing sent or stored`, asked.filter((u) => u === file).length === 2 && !sent.length && !p.stored.length, [asked.filter((u) => u === file).length, sent, p.stored]);
+  check(`${name}: asked for twice, no more; nothing sent or stored`, asked.filter((u) => u === file).length === 2 && !counted.length && !sent.length && !p.stored.length, [asked.filter((u) => u === file).length, sent, p.stored]);
   await v.end();
   broken = { file, how: "not found", times: 1 };
   v = await visitor("/");
@@ -242,7 +244,7 @@ async function usable(name) {
   const p = await v.page();
   check(`${name}: page or fallback, all in view`, !p.error && !!p.heading && !p.hidden && (p.fallback || (p.heading === normal.heading && p.whatsApp.length === normal.whatsApp)), p);
   if (normal.whatsApp && !(await v.run(`!!document.querySelector("dialog[open]")`))) check(`${name}: WhatsApp can be pressed`, (await v.press('a[href^="https://wa.me/"]')) && opened.some((u) => u.startsWith("https://wa.me/")));
-  check(`${name}: nothing sent or stored`, !sent.filter((r) => !r.includes("//wa.me/")).length && !p.stored.length, [sent, p.stored]);
+  check(`${name}: nothing sent or stored`, !counted.length && !sent.filter((r) => !r.includes("//wa.me/")).length && !p.stored.length, [sent, p.stored]);
 }
 for (const file of startup("")) {
   for (const how of ["wrong content", "a web page"]) {

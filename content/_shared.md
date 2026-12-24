@@ -64,12 +64,34 @@ While the ad click reference is on (lib/site.ts googleAds.clickEndpoint set), th
 
 {{/if}}
 
+{{#if visitor_counts}}
+
+- Counts text: Separately, and on by default, we count page views, button presses, phone or computer, the kind of site people come from, and slow or broken pages. We keep daily totals only, with no ID, to improve this website. Reject turns this off too.
+- Counts link: Turn off just the counts -> /privacy/#visitor-counts
+
+{{/if}}
+
 - Privacy link: Privacy notice -> /privacy/
 - Accept button: Accept
 - Reject button: Reject
 - After accepting: You have accepted. Reject stops this from now on.
 - After rejecting: You have rejected.
 - Settings button: Cookie settings
+
+## visitor-counts (read only when lib/site.ts visitorCounts is on; the switch in the footer of every page and on the privacy notice)
+
+Name and state are shown together: "Visitor counts: on."
+
+- Name: Visitor counts
+- On: on.
+- Turned off: off. You turned them off in this browser.
+- Turned off, not saved: off until you reload or close this page. Your browser did not save this choice.
+- Off by Reject: off, because you chose Reject in Cookie settings.
+- Off by earlier Reject: off, because you chose Reject under another version of our cookie notice.
+- Off by browser signal: off, because your browser sends the Global Privacy Control signal.
+- Off by blocked storage: off, because your browser blocks this website's storage.
+- Turn off button: Turn off visitor counts
+- Turn on button: Turn on visitor counts
 
 ## hours (data/hours.json)
 

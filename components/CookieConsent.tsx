@@ -2,7 +2,8 @@
 
 import { Component, useEffect, useState, type ComponentType, type ReactNode } from "react";
 import type { AdsConsentProps } from "@/components/AdsConsentBanner";
-import { onBannerWanted, openCookieSettings } from "@/lib/consent-open";
+import type { CountsSwitchProps } from "@/components/CountsSwitch";
+import { onBannerWanted, openCookieSettings, whenBannerRuns } from "@/lib/consent-open";
 
 /**
  * Entry points for the cookie banner and the consent-gated Google Ads tag. Shop-neutral (reused on
@@ -19,6 +20,9 @@ import { onBannerWanted, openCookieSettings } from "@/lib/consent-open";
  * - <CookieSettingsButton>: reopens the banner so a visitor can change their mind. One in the footer
  *   of every page and one on the privacy notice. A click before the banner has loaded is kept; after a failure it
  *   loads the banner again.
+ * - <CountsSwitch>: turns visitor counts off and on, in the same two places. In the banner's chunk, with lib/consent.ts,
+ *   so that code stays out of the layout; not built while NEXT_PUBLIC_COUNTS_ENDPOINT is "". It starts once a banner
+ *   runs: without one nothing is counted (lib/counts.ts).
  */
 const loadBanner = process.env.NEXT_PUBLIC_GOOGLE_ADS_ID ? () => import("@/components/AdsConsentBanner").then((m) => m.AdsConsentBanner) : null;
 
@@ -76,6 +80,33 @@ export const AdsConsent: ComponentType<AdsConsentProps> = process.env.NEXT_PUBLI
   : function AdsConsent() {
       return null;
     };
+
+const Nothing: ComponentType<CountsSwitchProps> = () => null;
+
+export const CountsSwitch: ComponentType<CountsSwitchProps> = process.env.NEXT_PUBLIC_COUNTS_ENDPOINT
+  ? function CountsSwitch(props: CountsSwitchProps) {
+      const [Switch, setSwitch] = useState<ComponentType<CountsSwitchProps> | null>(null);
+      useEffect(
+        () =>
+          whenBannerRuns(() => {
+            import("@/components/AdsConsentBanner").then((m) => setSwitch(() => m.CountsControl)).catch(() => {});
+          }),
+        [],
+      );
+      // Until then its name only: a button could not work yet.
+      if (!Switch)
+        return (
+          <div className={props.className} data-counts-switch="">
+            <p>{props.text.name}</p>
+          </div>
+        );
+      return (
+        <Contained>
+          <Switch {...props} />
+        </Contained>
+      );
+    }
+  : Nothing;
 
 interface SettingsProps {
   className?: string;

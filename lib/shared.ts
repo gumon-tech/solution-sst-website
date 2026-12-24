@@ -1,6 +1,6 @@
 // Pulls the header, footer, sticky bar and closing band copy out of content/_shared.md.
 import { fill, loadDoc, section, type Block } from "@/lib/content";
-import { SITE } from "@/lib/site";
+import { COUNTS, SITE } from "@/lib/site";
 
 function after(block: Block, prefix: string): string {
   const stripped = block.lines.map((l) => l.replace(/^-\s+/, ""));
@@ -14,8 +14,25 @@ export interface NavItem {
   href: string;
 }
 
-function cookieCopy(cookie: Block) {
+/** Words of the visitor counts switch (components/CountsSwitch.tsx). */
+function countsCopy(b: Block) {
+  return {
+    name: after(b, "Name:"),
+    on: after(b, "On:"),
+    switch: after(b, "Turned off:"),
+    unsaved: after(b, "Turned off, not saved:"),
+    reject: after(b, "Off by Reject:"),
+    earlier: after(b, "Off by earlier Reject:"),
+    signal: after(b, "Off by browser signal:"),
+    storage: after(b, "Off by blocked storage:"),
+    turnOff: after(b, "Turn off button:"),
+    turnOn: after(b, "Turn on button:"),
+  };
+}
+
+function cookieCopy(cookie: Block, counts: boolean) {
   const [privacyLabel, privacyHref] = after(cookie, "Privacy link:").split(" -> ").map((x) => x.trim());
+  const [countsLabel, countsHref] = counts ? after(cookie, "Counts link:").split(" -> ").map((x) => x.trim()) : [];
   return {
     banner: {
       title: after(cookie, "Title:"),
@@ -26,6 +43,7 @@ function cookieCopy(cookie: Block) {
       reject: after(cookie, "Reject button:"),
       nowAccepted: after(cookie, "After accepting:"),
       nowRejected: after(cookie, "After rejecting:"),
+      counts: counts ? { body: fill(after(cookie, "Counts text:")), linkLabel: countsLabel, linkHref: countsHref } : undefined,
     },
     settings: after(cookie, "Settings button:"),
   };
@@ -39,6 +57,7 @@ export function sharedCopy() {
   const footer = section(doc, "footer");
   // Only needed (and only required to exist) while the Google Ads tag is configured.
   const cookie = SITE.googleAds.id ? section(doc, "cookie-banner") : null;
+  const countsOn = COUNTS.visitorCounts.on && COUNTS.visitorCounts.endpoint !== "";
 
   const nav: NavItem[] = after(header, "Nav:")
     .split(" · ")
@@ -87,6 +106,8 @@ export function sharedCopy() {
       legal: after(footer, "Legal line:"),
     },
     /** Words for the cookie banner and Cookie settings (components/CookieConsent.tsx); null while SITE.googleAds.id is empty. */
-    cookies: cookie ? cookieCopy(cookie) : null,
+    cookies: cookie ? cookieCopy(cookie, countsOn) : null,
+    /** Words for the visitor counts switch; null while COUNTS.visitorCounts is off. */
+    counts: countsOn ? countsCopy(section(doc, "visitor-counts")) : null,
   };
 }

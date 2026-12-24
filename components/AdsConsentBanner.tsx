@@ -7,6 +7,7 @@ import {
   CONSENT_STORAGE_KEY,
   canReadStorage,
   deny,
+  dropExpiredChoices,
   grant,
   otherVersionChoice,
   readChoice,
@@ -16,9 +17,15 @@ import {
   type Choice,
 } from "@/lib/consent";
 import { onOpenCookieSettings } from "@/lib/consent-open";
+import { countPage, noticeAnswered, noticeOpened } from "@/lib/counts";
 import { landingUrl } from "@/lib/landing";
+import { watchScroll } from "@/lib/scroll-more";
 import { TAG_AT_END } from "@/lib/whatsapp";
+import { CountsSwitch } from "./CountsSwitch";
 import css from "./AdsConsentBanner.module.css";
+
+/** The visitor counts switch, in this chunk (components/CookieConsent.tsx loads it). null while visitor counts are off: then it is not built. */
+export const CountsControl = process.env.NEXT_PUBLIC_COUNTS_ENDPOINT ? CountsSwitch : null;
 
 /**
  * Cookie banner + consent-gated Google Ads tag + WhatsApp conversion hook, in one client island.
@@ -43,6 +50,8 @@ export interface AdsConsentText {
   /** Shown when the banner is reopened after a choice. */
   nowAccepted: string;
   nowRejected: string;
+  /** Visitor counts (lib/counts.ts): on by default, so they are described apart from what Accept allows. */
+  counts?: { body: string; linkLabel: string; linkHref: string };
 }
 
 export interface AdsConsentProps {
@@ -154,6 +163,8 @@ export function AdsConsentBanner({ adsId, conversionLabel, conversionValue, curr
   const answered = useRef(false);
   const opener = useRef<HTMLElement | null>(null);
   const region = useRef<HTMLElement | null>(null);
+  const words = useRef<HTMLDivElement | null>(null);
+  const countsWords = useRef<HTMLParagraphElement | null>(null);
   const titleId = useId();
   const bodyId = useId();
 
@@ -196,6 +207,7 @@ export function AdsConsentBanner({ adsId, conversionLabel, conversionValue, curr
       deny(false);
     };
     try {
+      dropExpiredChoices();
       follow(true);
       window.addEventListener("storage", onStorage);
       window.addEventListener("pageshow", onPageShow);
@@ -206,6 +218,20 @@ export function AdsConsentBanner({ adsId, conversionLabel, conversionValue, curr
     }
     return leave;
   }, [follow]);
+
+  // Where the words do not fit, they scroll and the two answers stay in view below them.
+  useEffect(() => {
+    if (open && words.current) return watchScroll(words.current);
+  }, [open, modal, reopened]);
+
+  // Visitor counts: every page the visit reaches, but only once the words about them have been seen or were accepted
+  // before (lib/counts.ts decides, every time).
+  useEffect(() => {
+    if (process.env.NEXT_PUBLIC_COUNTS_ENDPOINT) countPage(pathname);
+  }, [pathname]);
+  useEffect(() => {
+    if (process.env.NEXT_PUBLIC_COUNTS_ENDPOINT && open) return noticeOpened(countsWords.current, !reopened);
+  }, [open, modal, reopened]);
 
   // Once closed, focus goes back to the control that opened it (not before: the page is inert under the box).
   useEffect(() => {
@@ -307,6 +333,7 @@ export function AdsConsentBanner({ adsId, conversionLabel, conversionValue, curr
     (c: Choice) => {
       answered.current = true;
       const saved = writeChoice(c);
+      if (process.env.NEXT_PUBLIC_COUNTS_ENDPOINT) noticeAnswered(c);
       if (c === "granted" && saved) {
         accepted.current = true;
         grant(adsId, landingUrl());
@@ -334,16 +361,28 @@ export function AdsConsentBanner({ adsId, conversionLabel, conversionValue, curr
   if (!open) return null;
   const content = (
     <>
-      <p id={titleId} className={css.title}>
-        {text.title}
-      </p>
-      <p id={bodyId} className={css.body}>
-        {text.body}{" "}
-        <Link href={text.privacyHref} className={linkClassName}>
-          {text.privacyLabel}
-        </Link>
-      </p>
-      {reopened && current && <p className={css.now}>{current === "granted" ? text.nowAccepted : text.nowRejected}</p>}
+      <div ref={words} role="group" aria-labelledby={titleId} className={css.words}>
+        <p id={titleId} className={css.title}>
+          {text.title}
+        </p>
+        <div id={bodyId}>
+          <p className={css.body}>
+            {text.body}{" "}
+            <Link href={text.privacyHref} className={linkClassName}>
+              {text.privacyLabel}
+            </Link>
+          </p>
+          {text.counts && (
+            <p ref={countsWords} className={css.body}>
+              {text.counts.body}{" "}
+              <Link href={text.counts.linkHref} className={linkClassName}>
+                {text.counts.linkLabel}
+              </Link>
+            </p>
+          )}
+        </div>
+        {reopened && current && <p className={css.now}>{current === "granted" ? text.nowAccepted : text.nowRejected}</p>}
+      </div>
       <div className={css.actions}>
         <button type="button" className={`${acceptClassName} ${css.choice}`} onClick={() => choose("granted")}>
           {text.accept}

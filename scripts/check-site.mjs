@@ -600,6 +600,7 @@ for (const [rel, html] of pageFiles) {
   const retention = /clickRetention:\s*"([^"]*)"/.exec(site)?.[1];
   const logRetention = /clickLogRetention:\s*"([^"]*)"/.exec(site)?.[1];
   const keepDays = /clickKeepDays:\s*(\d+)\b/.exec(site)?.[1];
+  const countsOn = /visitorCounts:\s*\{\s*on:\s*true\b[\s\S]*?endpoint:\s*"[^"]/.test(site);
   // lib/clickstore.ts CLICK_STORE_KEY, named in the notice.
   const STORE_KEY = "ads-click";
   // This shop's id everywhere: the shop bot's SHOP_ID (shop-agent, k8s namespace shop-sst), named in README and in
@@ -623,7 +624,7 @@ for (const [rel, html] of pageFiles) {
   } else {
     let cv = "";
     try {
-      cv = consentVersion(root, siteId, retention, logRetention, keepDays);
+      cv = consentVersion(root, siteId, retention, logRetention, keepDays, countsOn);
     } catch (e) {
       fail(String(e.message ?? e));
     }
@@ -668,6 +669,52 @@ for (const [rel, html] of pageFiles) {
     if (assets.some(([rel, t]) => rel.endsWith(".js") && t.includes('"ads-consent:v1"'))) fail('consent key is still "ads-consent:v1" while the click reference is on (it must carry the text version)');
     for (const w of [SECTION, "our booking system", "Gumon Technology", "only with your consent", "Cookie settings", "IP address", "before it is reported to Google", `under the name ${STORE_KEY}`, `for up to ${keepDays} days after you arrived from the ad`, retention, logRetention]) if (!privText.includes(w)) fail(`/privacy/: lacks "${w}" while googleAds.clickEndpoint is set`);
     if (/click_retention|click_log_retention|click_keep_days|\bTBC\b/.test(privText)) fail("/privacy/: has an unfilled click-reference retention");
+  }
+}
+
+// ---- visitor counts (lib/site.ts visitorCounts, lib/counts.ts, components/CountsSwitch.tsx) ----
+// The module must never read anything about an ad, the full address, an ID or the browser's name: the statistics
+// exception it relies on allows one purpose, improving this website. Off: no trace of it in out/. On: only this shop's
+// id and endpoint, in client JS only, every footer has the switch, the banner says it and the notice describes it.
+{
+  const src = read(path.join(root, "lib/counts.ts"));
+  const AD = /\b(?:gclid|gbraid|wbraid|dclid|msclkid|fbclid)\b|\butm_|\bgad_|clickref|clickstore|lib\/landing|landingUrl|searchParams|location\.(?:href|search|hash)|location\)|document\.(?:URL|documentURI|cookie)|\.href\b|userAgent|sessionStorage|crypto\b/;
+  const bad = AD.exec(src);
+  if (bad) fail(`lib/counts.ts: contains "${bad[0]}": visitor counts must not read an ad parameter, the full address, the browser's name or an ID`);
+  const block = /visitorCounts:\s*\{([\s\S]*?)\n  \}/.exec(site)?.[1] ?? "";
+  const on = /\bon:\s*(true|false)\b/.exec(block)?.[1];
+  const endpoint = /\bendpoint:\s*"([^"]*)"/.exec(block)?.[1];
+  const siteId = /\bsite:\s*"([^"]*)"/.exec(block)?.[1];
+  const months = /\bkeepMonths:\s*(\d+)/.exec(block)?.[1];
+  const privHtml = pageFiles.get(path.join("privacy", "index.html")) ?? "";
+  const privText = stripTags(privHtml.replace(/<script[\s\S]*?<\/script>/g, ""));
+  const assets = files.filter((f) => /\.(html|js|css)$/.test(f)).map((f) => [path.relative(OUT, f), read(f)]);
+  if (!on || endpoint === undefined || !siteId || !months) fail("lib/site.ts: visitorCounts { on, endpoint, site, keepMonths } not found");
+  else if (on === "false" || !endpoint) {
+    const TRACE = /m\/count\b|counts-off|notice:shown|data-counts-switch|visitor counts|counts_switch|visitor_counts/i;
+    for (const [rel, t] of assets) {
+      const m = TRACE.exec(t);
+      if (m) fail(`${rel}: contains "${m[0]}" while visitorCounts is off (nothing of it may be built)`);
+    }
+  } else {
+    // Pinned on purpose: another shop's id or address must not get here by copying a file.
+    if (siteId !== "sst") fail(`lib/site.ts: visitorCounts.site "${siteId}" is not this shop's id "sst"`);
+    if (endpoint !== "https://sst-shop-agent.gumon.io/m/count") fail(`lib/site.ts: visitorCounts.endpoint "${endpoint}" is not this shop's own`);
+    for (const [rel, t] of assets) {
+      for (const m of t.matchAll(/https?:\/\/[A-Za-z0-9.-]+\/m\/count\b/g)) if (m[0] !== endpoint) fail(`${rel}: another visitor-count endpoint, ${m[0]}`);
+      if (rel.endsWith(".html") && t.includes(endpoint)) fail(`${rel}: the HTML contains the visitor-count endpoint (client JS only)`);
+    }
+    const chunks = assets.filter(([rel, t]) => rel.endsWith(".js") && t.includes(endpoint));
+    if (chunks.length !== 1) fail(`expected the visitor-count endpoint in exactly one JS file, found ${chunks.length}`);
+    for (const [rel, t] of chunks) for (const want of ['credentials:"omit"', 'referrerPolicy:"no-referrer"', "keepalive:!0", '"counts-off"', "globalPrivacyControl"]) if (!t.includes(want)) fail(`${rel}: visitor counts lack ${want}`);
+    for (const [rel, html] of pageFiles) {
+      if (!/<footer[\s\S]*data-counts-switch[\s\S]*<\/footer>/.test(html)) fail(`${rel}: the footer has no visitor counts switch`);
+      if (!html.includes("and on by default, we count page views") || !html.includes("/privacy/#visitor-counts")) fail(`${rel}: the cookie banner does not describe visitor counts and link to their switch`);
+    }
+    if (!read(path.join(OUT, "404.html")).includes("data-not-found")) fail("404.html lacks data-not-found: the address typed would be counted");
+    if (!/id="visitor-counts"/.test(privHtml) || privHtml.split("data-counts-switch").length < 3) fail("/privacy/: no visitor counts section with its own switch");
+    for (const w of ["on by default", "no ID and no record of each visitor", "not for advertising", "Global Privacy Control", "under the name counts-off", `for ${/COUNTS_OFF_DAYS = (\d+)/.exec(src)?.[1]} days`, `for ${months} months`, `over ${Number(/SLOW_MS = (\d+)/.exec(src)?.[1]) / 1000} seconds`, "You can object at any time"]) if (!privText.includes(w)) fail(`/privacy/: lacks "${w}" while visitor counts are on`);
+    if (/counts_switch|counts_keep_months/.test(privHtml)) fail("/privacy/: a visitor-counts marker leaked into the page");
   }
 }
 

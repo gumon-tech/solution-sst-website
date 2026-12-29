@@ -2,7 +2,8 @@
 // and rejects edits to wording that is already on the site and removals. Run by .github/workflows/auto-merge-shop-agent.yml.
 //   node scripts/check-shop-agent-diff.mjs <promotions|hours|closures|notice|faq-extra|photos|services|copy|seo>
 import { spawnSync } from "node:child_process";
-import { checkDiff, CONCERNS, fileOf } from "./lib/shop-agent-diff.mjs";
+import { checkPublicText, isMenuPriceProblem, loadFacts } from "./lib/public-text.mjs";
+import { checkDiff, CONCERNS, fileOf, newOfferTexts } from "./lib/shop-agent-diff.mjs";
 
 const concern = process.argv[2];
 if (!CONCERNS.includes(concern ?? "")) {
@@ -22,7 +23,10 @@ const show = (ref) => {
     process.exit(1);
   }
 };
-const errors = checkDiff(concern, show("HEAD^1"), show("HEAD"));
+const [before, after] = [show("HEAD^1"), show("HEAD")];
+const errors = checkDiff(concern, before, after);
+// scripts/validate-promotions.mjs only warns about an old menu price in an offer (the menu may change under it); a new offer must be right.
+if (concern === "promotions") for (const t of newOfferTexts(before, after)) errors.push(...checkPublicText(t, loadFacts()).filter(isMenuPriceProblem));
 if (errors.length) {
   console.error(`${fileOf(concern)}: changes the shop system may not make:\n- ` + errors.join("\n- "));
   process.exit(1);

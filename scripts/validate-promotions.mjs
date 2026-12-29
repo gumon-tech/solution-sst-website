@@ -4,7 +4,7 @@
 // Schema = what the system writes (shop-agent app/website.py NEW_PROMO_FIELDS). Keep the two in step.
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { ROOT as root, checkPublicText, dateLabel as label, isDate, loadFacts } from "./lib/public-text.mjs";
+import { ROOT as root, checkPublicText, dateLabel as label, isDate, isMenuPriceProblem, loadFacts } from "./lib/public-text.mjs";
 
 const errors = [];
 const fail = (m) => errors.push(m);
@@ -60,7 +60,11 @@ for (const [i, p] of (Array.isArray(data?.promotions) ? data.promotions : []).en
 
   // What the public may read. Every text field.
   const texts = [p.title, p.eyebrow, p.detail, p.offer, p.message, ...(Array.isArray(p.points) ? p.points : [])].filter((x) => typeof x === "string");
-  for (const t of texts) for (const m of checkPublicText(t, facts)) fail(`${at}: ${m}`);
+  for (const t of texts)
+    for (const m of checkPublicText(t, facts)) {
+      if (isMenuPriceProblem(m)) console.warn(`warning: ${at}: ${m} (a new offer with this is refused by scripts/check-shop-agent-diff.mjs)`);
+      else fail(`${at}: ${m}`);
+    }
 }
 
 if (errors.length) {

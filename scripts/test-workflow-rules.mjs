@@ -64,6 +64,10 @@ const newSlug = () => {
   s.services.push({ ...s.services[0], slug: "reflexology", name: "Reflexology" });
   return pretty(s);
 };
+const offer = (detail) => () => {
+  const p = json("data/promotions.json");
+  return pretty({ ...p, promotions: [...p.promotions, { code: "P-NEW1", title: "Offer", eyebrow: "", detail, points: [], offer: "", message: "Hi" }] });
+};
 const copyEdit = () => pretty({ ...copy, slots: { ...copy.slots, "home.hero.lead": "We bring the traditional techniques of Thai massage to Greenwich, Cutty Sark, with a modern touch." } });
 const copyNewKey = () => pretty({ ...copy, slots: { ...copy.slots, "home.hero.subtitle": null } });
 const seoEdit = () => pretty({ ...seo, pages: { ...seo.pages, "/": { title: "Thai Massage | Sri Siam Thai Therapy & Wellness", description: null } } });
@@ -86,6 +90,8 @@ const cases = [
   ["shop-agent/seo-s2", { "data/seo.json": seoEdit, "data/copy.json": copyEdit }, "rule2"],
   ["shop-agent/hours-h1", { "data/hours.json": touch("data/hours.json") }, "merge"],
   ["shop-agent/promotions-x1", { "data/promotions.json": touch("data/promotions.json") }, "merge"],
+  ["shop-agent/promotions-m1", { "data/promotions.json": offer("Thai massage only £29 this month") }, "rule4"],
+  ["shop-agent/promotions-m2", { "data/promotions.json": offer(`Pay £${services.services[0].price_gbp} or take £10 off`) }, "merge"],
   ["shop-agent/photos-x1", { "data/photos.json": touch("data/photos.json"), "public/img/sp-front-room-800.webp": () => "RIFF" }, "merge"],
   ["shop-agent/photos-x2", { "data/photos.json": touch("data/photos.json"), "data/copy.json": copyEdit }, "rule2"],
   ["shop-agent/foo-x", { "data/copy.json": copyEdit }, "rule1"],

@@ -50,7 +50,7 @@ const cases = [
   ["opt-out sentence typed into the message", file([{ ...good, message: "Hi, I'd like to book. Please don't send me news and offers." }]), false],
   ["opt-out sentence, curly apostrophe, any case", file([{ ...good, detail: "PLEASE DON\u2019T SEND ME NEWS AND OFFERS" }]), false],
   ["tag typed into the text", file([{ ...good, message: "Hi [web-X]" }]), false],
-  ["invented service price", file([{ ...good, detail: "Thai massage only £29 this month" }]), false],
+  ["a menu price that is no longer in the menu only warns (a new offer with it is refused in test-workflow-rules.mjs)", file([{ ...good, detail: "Thai massage only £29 this month" }]), true],
   ["missing image file", file([{ ...good, image: "/img/nope.jpg" }]), false],
   ["old /images/ path is not valid", file([{ ...good, image: "/images/foot-massage-800.webp" }]), false],
   ["existing photo under /img/ is valid", file([{ ...good, image: "/img/foot-massage-800.webp" }]), true],

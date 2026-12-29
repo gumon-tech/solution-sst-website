@@ -222,7 +222,7 @@ Footer lines (`hoursCompact()`): closed days first (`Mon, Thu Closed`), then one
 
 ### services (`data/services.json`)
 
-The menu: one row per length of a treatment, `{"group", "slug", "name", "option", "duration_min", "price_gbp"}` and no other key; file keys `_about`, `source`, `read_at` (shown as "Menu checked <date>" on `/treatments/`), `currency` (`"GBP"`), `services`. Row order is the order on the site. The bot should change Treatwell first and then this file, the same day, so the two agree.
+The menu: one row per length of a treatment, `{"group", "slug", "name", "option", "duration_min", "price_gbp"}` and no other key; file keys `_about`, `source`, `read_at` (shown as "Menu checked <date>" on `/treatments/`), `currency` (`"GBP"`), `services`. Row order is the order on the site. The bot reads the Treatwell menu every hour and changes `price_gbp` here by itself when a price differs, with nobody approving; adding, renaming or removing rows still goes through a person.
 
 Validator (every edit, a person's too): `option` names its own length (`30 minutes`, `1 hour`, `90 minutes`, `2 hours`, `1 hour 30 minutes`); `duration_min` 10 to 240; `price_gbp` above 0, at most 1000, pounds and pence (two decimals at most); a slug has one name and one group; no repeated slug+length; `name`, `group`, `option` plain one-line text (60, 60, 30 characters) passing the shared rules except the health list (that is left to the diff rules).
 
@@ -231,7 +231,7 @@ Diff rules for the shop system (`checkServices` in `scripts/lib/shop-agent-diff.
 - may: change any row's `price_gbp`, `duration_min`, `option` and `name`; add a length to an existing treatment (anywhere in the list); remove a length (discontinued); move a treatment to another group that is already on the menu; change `read_at`
 - may not: add a treatment (a new slug needs its page, copy and photo slots: a person adds it), remove a treatment's last length (its page and the links to it go: a person does it), rename a slug, reorder treatments or the lengths that stay, introduce a new group, change `_about`, `source` or `currency`, add a health word to a name that the old name did not have, or move a price by more than 50% of the old price for the same length (a new length must be between half the treatment's lowest price and twice its highest). These guard typos; a bigger real change is merged by a person.
 
-Everything else follows: menu prices, option buttons and the Service JSON-LD come from the file (check-site compares them). A live promotion whose text names a price that no longer exists fails `validate-promotions.mjs`, so the services pull request stays open until the promotion is changed too. Copy that describes lengths in words ("one of the two shortest treatments") is a person's to update.
+Everything else follows: menu prices, option buttons and the Service JSON-LD come from the file (check-site compares them). A live promotion whose text names a menu price that has since changed only warns in `validate-promotions.mjs`, so it cannot hold a price change back (the bot tells the manager); a new promotion with a wrong menu price is refused by `check-shop-agent-diff.mjs`. `validate-prices.mjs` fails on a menu price typed in `content/`, `lib/`, `app/` or `components/`. Copy that describes lengths in words ("one of the two shortest treatments") is a person's to update.
 
 ### copy (`data/copy.json`)
 

@@ -115,3 +115,9 @@ function checkServices(before, after) {
   }
   return errors;
 }
+
+/** What an offer says about money must be true when it is written: the texts of new offers, for the menu price rule of checkPublicText. */
+export function newOfferTexts(before, after) {
+  const known = new Set((before?.promotions ?? []).map((p) => p?.code));
+  return (after?.promotions ?? []).filter((p) => !known.has(p?.code)).flatMap((p) => [p.title, p.eyebrow, p.detail, p.offer, p.message, ...(p.points ?? [])]).filter((t) => typeof t === "string");
+}
